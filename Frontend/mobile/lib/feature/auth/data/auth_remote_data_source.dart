@@ -175,7 +175,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   @override
   Future<UserModel> getMe(String accessToken) async {
     final response = await _apiClient.get(
-      '/api/v1/auth/me',
+      '/api/v1/users/me',
       token: accessToken,
     );
 
@@ -197,7 +197,7 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
     Map<String, dynamic> data,
   ) async {
     final response = await _apiClient.patch(
-      '/api/v1/auth/me',
+      '/api/v1/users/me',
       token: accessToken,
       body: data,
     );

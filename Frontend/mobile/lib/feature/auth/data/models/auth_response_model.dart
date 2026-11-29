@@ -28,16 +28,43 @@ class AuthResponseModel extends Equatable {
   factory AuthResponseModel.fromJson(Map<String, dynamic> json) {
     final data = json['data'] is Map
         ? Map<String, dynamic>.from(json['data'] as Map)
-        : json;
+        : <String, dynamic>{};
+    final auth = data['auth'] is Map
+        ? Map<String, dynamic>.from(data['auth'] as Map)
+        : (json['auth'] is Map
+            ? Map<String, dynamic>.from(json['auth'] as Map)
+            : <String, dynamic>{});
+
     final userData = data['user'] ?? json['user'];
-    final sessionData = data['session'] ?? json['session'];
+    dynamic sessionData = data['session'] ?? json['session'] ??
+        data['tokens'] ?? json['tokens'] ?? auth['session'] ?? auth['tokens'];
+
+    // Some API responses return accessToken/refreshToken beside `user`
+    // instead of wrapping them in a `session` object.
+    if (sessionData is! Map) {
+      final access = data['accessToken'] ?? data['access_token'] ??
+          json['accessToken'] ?? json['access_token'] ??
+          auth['accessToken'] ?? auth['access_token'];
+      final refresh = data['refreshToken'] ?? data['refresh_token'] ??
+          json['refreshToken'] ?? json['refresh_token'] ??
+          auth['refreshToken'] ?? auth['refresh_token'];
+      if (access != null || refresh != null) {
+        sessionData = {
+          'accessToken': access ?? '',
+          'refreshToken': refresh ?? '',
+          'tokenType': data['tokenType'] ?? json['tokenType'] ?? 'Bearer',
+          'expiresIn': data['expiresIn'] ?? json['expiresIn'] ?? 3600,
+        };
+      }
+    }
+
     final googleUser = data['googleUser'] is Map
         ? Map<String, dynamic>.from(data['googleUser'] as Map)
         : <String, dynamic>{};
 
     return AuthResponseModel(
-      success: json['success'] == true,
-      message: (json['message'] ?? 'Success').toString(),
+      success: json['success'] == true || data['success'] == true,
+      message: (json['message'] ?? data['message'] ?? 'Success').toString(),
       user: userData is Map
           ? UserModel.fromJson(Map<String, dynamic>.from(userData))
           : null,

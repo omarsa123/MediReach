@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:medireach/feature/patient/presentation/views/patient_home_view.dart';
 import '../feature/auth/presentation/view/new_password_view.dart';
-import '../feature/patient/presentation/view/patient_home_view.dart';
+import '../feature/patient/view_model/patient_cubit.dart';
 
 import '../core/services/deep_link_service.dart';
 import '../core/services/user_preferences.dart';
@@ -162,8 +163,11 @@ class _MedireachState extends State<Medireach> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider<AuthCubit>(
-      create: (_) => AuthCubit(AuthRepository()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider<AuthCubit>(create: (_) => AuthCubit(AuthRepository())),
+        BlocProvider<PatientCubit>(create: (_) => PatientCubit()),
+      ],
       child: MaterialApp(
         navigatorKey: _navigatorKey,
         debugShowCheckedModeBanner: false,
@@ -171,6 +175,10 @@ class _MedireachState extends State<Medireach> {
           fontFamily: 'Inter',
           scaffoldBackgroundColor: Colors.white,
         ),
+        // Always restore/validate the authentication session before opening
+        // protected Patient or Provider screens. Starting directly at
+        // PatientHomeView bypasses login and leaves the Patient APIs without
+        // an access token.
         home: const SplashView(),
         onGenerateRoute: (settings) {
           final name = settings.name ?? '';

@@ -30,11 +30,38 @@ class _PatientLoginViewState extends State<PatientLoginView> {
   final _passwordController = TextEditingController();
 
   bool _rememberMe = false;
+  bool _credentialsLoaded = false;
 
   bool get isProvider => widget.initialRole == AuthRole.provider;
 
   String? get expectedRole =>
       widget.initialRole == null ? null : (isProvider ? 'provider' : 'patient');
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRememberedLogin();
+  }
+
+  Future<void> _loadRememberedLogin() async {
+    final saved = await UserPreferences.getRememberedLogin();
+    if (!mounted) return;
+
+    final savedRole = saved['role'];
+    final roleMatches = expectedRole == null ||
+        savedRole == null ||
+        savedRole == expectedRole;
+    final rememberMeEnabled = await UserPreferences.getRememberMe();
+
+    setState(() {
+      if (roleMatches) {
+        _identifierController.text = saved['email'] ?? '';
+        _passwordController.text = saved['password'] ?? '';
+        _rememberMe = rememberMeEnabled;
+      }
+      _credentialsLoaded = true;
+    });
+  }
 
   @override
   void dispose() {
@@ -43,10 +70,19 @@ class _PatientLoginViewState extends State<PatientLoginView> {
     super.dispose();
   }
 
-  void _onSignIn() {
+  Future<void> _onSignIn() async {
+    if (!_credentialsLoaded) return;
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }
+
+    // Do not enable automatic restoration until credentials are accepted.
+    // If the user unchecked Remember Me, disable it immediately and clear
+    // previously saved credentials.
+    if (!_rememberMe) {
+      await UserPreferences.clearRememberedLogin();
+    }
+    if (!mounted) return;
 
     context.read<AuthCubit>().loginUser(
       email: _identifierController.text.trim(),
@@ -143,7 +179,11 @@ class _PatientLoginViewState extends State<PatientLoginView> {
           if (user.isDoctor) {
             Navigator.pushReplacementNamed(context, '/doctor_dashboard');
           } else if (user.isPatient) {
-            Navigator.pushReplacementNamed(context, '/patient_home');
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              '/patient_home',
+              (route) => false,
+            );
           } else {
             Navigator.pushReplacementNamed(context, '/select_role');
           }

@@ -143,7 +143,18 @@ class AuthRepository {
       );
     }
 
-    await UserPreferences.saveRememberMe(rememberMe);
+    // Only remember accounts that are allowed to complete sign-in.
+    if (user.status.toLowerCase() != 'pending') {
+      if (rememberMe) {
+        await UserPreferences.saveRememberedLogin(
+          email: email,
+          password: password,
+          role: actualRole,
+        );
+      } else {
+        await UserPreferences.clearRememberedLogin();
+      }
+    }
 
     await _saveOptionalSession(response.session);
     await _saveUserInfo(user);
@@ -234,45 +245,68 @@ class AuthRepository {
   // ============================================================
 
   Future<UserModel?> restoreSession() async {
-    try {
-      final rememberMe = await UserPreferences.getRememberMe();
-      if (!rememberMe) {
-        await _tokenStorage.clearTokens();
-        await UserPreferences.clearUserInfo();
-        return null;
-      }
-      final accessToken = await _tokenStorage.getAccessToken();
+    final rememberMe = await UserPreferences.getAutoRestoreSession();
+    if (!rememberMe) {
+      await _tokenStorage.clearTokens();
+      await UserPreferences.clearUserInfo();
+      return null;
+    }
 
+    try {
+      final accessToken = await _tokenStorage.getAccessToken();
       if (accessToken != null && accessToken.trim().isNotEmpty) {
         try {
           final user = await _remoteDataSource.getMe(accessToken);
-
           await _saveUserInfo(user);
-
           return user;
         } on UnauthorizedException {
-          // Access token expired. Try refreshing.
+          // Continue with refresh token below.
         }
       }
 
-      final newSession = await refreshToken();
-
-      if (newSession == null) {
-        await logout();
-        return null;
+      final refreshed = await refreshToken();
+      if (refreshed != null && refreshed.accessToken.trim().isNotEmpty) {
+        try {
+          final user = await _remoteDataSource.getMe(refreshed.accessToken);
+          await _saveUserInfo(user);
+          return user;
+        } on UnauthorizedException {
+          // The refresh token is no longer valid; try remembered credentials.
+        }
       }
 
-      try {
-        final user = await _remoteDataSource.getMe(newSession.accessToken);
-
+      // Fallback for email/password accounts if the backend did not issue a
+      // refresh token, or the stored token pair expired. Google accounts use
+      // their OAuth token pair and never store a Google password.
+      final credentials = await UserPreferences.getRememberedLogin();
+      final email = credentials['email'];
+      final password = credentials['password'];
+      final role = credentials['role'];
+      if (email != null && email.isNotEmpty &&
+          password != null && password.isNotEmpty) {
+        final response = await _remoteDataSource.login(email, password);
+        _validateAuthResponse(response, 'Could not restore your saved login.');
+        final user = response.user!;
+        final actualRole = _normalizeRole(user.role);
+        if (role != null && role.isNotEmpty && _normalizeRole(role) != actualRole) {
+          await logout();
+          return null;
+        }
+        if (user.status.toLowerCase() == 'pending') {
+          await logout();
+          return null;
+        }
+        if (response.session != null && response.session!.accessToken.trim().isNotEmpty) {
+          await _saveSession(response.session!);
+        }
         await _saveUserInfo(user);
-
         return user;
-      } on UnauthorizedException {
-        await logout();
-        return null;
       }
+
+      await logout();
+      return null;
     } on NetworkException {
+      // Keep the last cached account visible during temporary outages.
       return await _getCachedUser();
     }
   }
@@ -360,6 +394,7 @@ class AuthRepository {
         await _tokenStorage.clearTokens();
       } finally {
         await UserPreferences.clearUserInfo();
+        await UserPreferences.setAutoRestoreSession(false);
       }
     }
   }
@@ -433,8 +468,22 @@ class AuthRepository {
       throw ApiException(message: 'Google login response is missing user data');
     }
 
-    await UserPreferences.saveRememberMe(rememberMe);
-    await _saveOptionalSession(response.session);
+    if (rememberMe) {
+      // Google sign-in has no password to store; keep only the preference.
+      await UserPreferences.saveRememberMe(true);
+    } else {
+      await UserPreferences.clearRememberedLogin();
+    }
+    final callbackSession = response.session ??
+        ((accessToken != null && accessToken.trim().isNotEmpty) ||
+                (refreshToken != null && refreshToken.trim().isNotEmpty)
+            ? AuthSessionModel(
+                accessToken: accessToken ?? '',
+                refreshToken: refreshToken ?? '',
+                tokenType: 'Bearer',
+              )
+            : null);
+    await _saveOptionalSession(callbackSession);
     await _saveUserInfo(response.user!);
     return response;
   }
