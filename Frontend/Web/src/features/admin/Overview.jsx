@@ -1,4 +1,13 @@
-export default function Overview({ stats }) {
+export default function Overview({ stats, onSelectCard }) {
+  const cards = [
+    { key: 'users', label: 'Total Platform Users', value: stats.totalUsers ?? 0, target: { tab: 'users', role: '' } },
+    { key: 'providers', label: 'Providers', value: stats.totalProviders ?? 0, target: { tab: 'users', role: 'provider' } },
+    { key: 'hospitals', label: 'Hospitals', value: stats.totalHospitals ?? 0, target: { tab: 'organizations', type: 'Hospital', status: 'Approved' } },
+    { key: 'clinics', label: 'Clinics', value: stats.totalClinics ?? 0, target: { tab: 'organizations', type: 'Clinic', status: 'Approved' } },
+    { key: 'labs', label: 'Labs', value: stats.totalLabs ?? 0, target: { tab: 'organizations', type: 'Lab', status: 'Approved' } },
+    { key: 'physio', label: 'Physio Centers', value: stats.totalPhysio ?? 0, target: { tab: 'organizations', type: 'PhysiotherapyCenter', status: 'Approved' } },
+  ];
+
   return (
     <>
       <div className="page-header">
@@ -9,11 +18,19 @@ export default function Overview({ stats }) {
       </div>
 
       <div className="kpi-grid">
-        <div className="kpi-card"><div className="kpi-body"><p className="kpi-label">Total Platform Users</p><h3>{stats.totalUsers}</h3></div></div>
-        <div className="kpi-card"><div className="kpi-body"><p className="kpi-label">Hospitals</p><h3>{stats.totalHospitals}</h3></div></div>
-        <div className="kpi-card"><div className="kpi-body"><p className="kpi-label">Clinics</p><h3>{stats.totalClinics}</h3></div></div>
-        <div className="kpi-card"><div className="kpi-body"><p className="kpi-label">Labs</p><h3>{stats.totalLabs}</h3></div></div>
-        <div className="kpi-card"><div className="kpi-body"><p className="kpi-label">Physio Centers</p><h3>{stats.totalPhysio}</h3></div></div>
+        {cards.map((card) => (
+          <button
+            key={card.key}
+            type="button"
+            className="kpi-card kpi-card-btn"
+            onClick={() => onSelectCard?.(card.target)}
+          >
+            <div className="kpi-body">
+              <p className="kpi-label">{card.label}</p>
+              <h3>{card.value}</h3>
+            </div>
+          </button>
+        ))}
       </div>
     </>
   );

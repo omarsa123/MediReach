@@ -5,38 +5,52 @@ import { getPendingOrganizations, verifyOrganizationStatus } from '../../service
 export default function Verifications({ onChanged }) {
   const [pendingOrgs, setPendingOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+  const [feedback, setFeedback] = useState({ type: '', message: '' });
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const data = await getPendingOrganizations();
-      setPendingOrgs(data || []);
-      setError('');
-    } catch (error) {
-      setError(error.message || 'Failed to load verification requests.');
-    } finally {
-      setLoading(false);
-    }
+  const refreshList = async () => {
+    const data = await getPendingOrganizations();
+    setPendingOrgs(data || []);
   };
 
   useEffect(() => {
     let active = true;
     getPendingOrganizations()
-      .then((data) => { if (active) { setPendingOrgs(data || []); setError(''); } })
-      .catch((err) => { if (active) setError(err.message || 'Failed to load verification requests.'); })
-      .finally(() => { if (active) setLoading(false); });
+      .then((data) => {
+        if (active) {
+          setPendingOrgs(data || []);
+          setFeedback({ type: '', message: '' });
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setFeedback({ type: 'error', message: err.message || 'Failed to load verification requests.' });
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => { active = false; };
   }, []);
 
-  const handleVerify = async (userId, status) => {
+  const handleVerify = async (org, status) => {
+    setBusyId(org.userId);
+    setFeedback({ type: '', message: '' });
     try {
-      await verifyOrganizationStatus(userId, status);
-      alert(`Organization has been ${status}!`);
-      await loadData();
-      onChanged?.(); // يحدّث العداد اللي في الـ sidebar
+      await verifyOrganizationStatus(org.userId, status);
+      await refreshList();
+      onChanged?.();
+      setFeedback({
+        type: 'success',
+        message: `${org.organizationName || 'Organization'} has been ${status.toLowerCase()}.`,
+      });
     } catch (error) {
-      alert('Error updating status: ' + error.message);
+      setFeedback({
+        type: 'error',
+        message: error.message || 'Failed to update organization status.',
+      });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -51,7 +65,9 @@ export default function Verifications({ onChanged }) {
         </div>
       </div>
 
-      {error && <div className="alert error">{error}</div>}
+      {feedback.message && (
+        <div className={`admin-alert ${feedback.type}`}>{feedback.message}</div>
+      )}
       <div className="chart-card">
         <table className="data-table">
           <thead>
@@ -78,10 +94,20 @@ export default function Verifications({ onChanged }) {
                     </a>
                   </td>
                   <td className="action-buttons">
-                    <button onClick={() => handleVerify(org.userId, 'Approved')} className="action-btn btn-accept">
+                    <button
+                      type="button"
+                      disabled={busyId === org.userId}
+                      onClick={() => handleVerify(org, 'Approved')}
+                      className="action-btn btn-accept"
+                    >
                       <CheckCircle size={14} /> Accept
                     </button>
-                    <button onClick={() => handleVerify(org.userId, 'Rejected')} className="action-btn btn-reject">
+                    <button
+                      type="button"
+                      disabled={busyId === org.userId}
+                      onClick={() => handleVerify(org, 'Rejected')}
+                      className="action-btn btn-reject"
+                    >
                       <XCircle size={14} /> Reject
                     </button>
                   </td>

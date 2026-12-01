@@ -15,6 +15,7 @@ export async function getAdminStats() {
   return {
     ...stats,
     totalUsers: stats.totalUsers ?? 0,
+    totalProviders: stats.totalProviders ?? 0,
     totalOrganizations: approvedOrgs.length,
     totalHospitals: countApproved('Hospital'),
     totalClinics: countApproved('Clinic'),

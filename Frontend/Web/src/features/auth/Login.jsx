@@ -57,7 +57,7 @@ export default function Login() {
         return;
       }
 
-      setAlert({ type: 'success', message: 'Login successful! Redirecting...' });
+      setAlert({ type: 'success', message: 'Login successful!' });
 
       setTimeout(() => {
         navigate(actualRole === 'admin' ? '/admin-dashboard' : '/org-dashboard', { replace: true });
@@ -67,7 +67,7 @@ export default function Login() {
       if (error?.code === 'EMAIL_NOT_VERIFIED' && targetEmail) {
         setAlert({
           type: 'error',
-          message: 'Please verify your email first. Redirecting to OTP verification...',
+          message: 'Please verify your email first.',
         });
         setTimeout(() => {
           navigate('/verify-otp', {

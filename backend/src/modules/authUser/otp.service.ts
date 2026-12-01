@@ -41,11 +41,21 @@ export class OtpService {
     );
 
     if (!result.rows.length) {
-      await this.clear(key);
+      if (!key.startsWith("verify_")) {
+        await this.clear(key);
+      }
       return null;
     }
 
     return String(result.rows[0].code);
+  }
+
+  static async hasPendingVerification(email: string): Promise<boolean> {
+    const result = await pool.query(
+      `SELECT 1 FROM public."AuthOtp" WHERE "key" = $1 LIMIT 1`,
+      [`verify_${email.trim().toLowerCase()}`],
+    );
+    return result.rows.length > 0;
   }
 
   static async verify(
@@ -55,8 +65,8 @@ export class OtpService {
     consume: boolean = false,
   ): Promise<boolean> {
     const key = `${prefix}_${email}`;
-    const stored = await this.getValid(key);
-    if (!stored || stored !== otp) return false;
+    const storedCode = await this.getValid(key);
+    if (!storedCode || storedCode !== otp.trim()) return false;
 
     if (consume) {
       await this.clear(key);

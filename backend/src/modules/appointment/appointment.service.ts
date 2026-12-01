@@ -24,7 +24,6 @@ export interface BookAppointmentInput {
   providerServiceId: number;
   appointmentDate: string; // YYYY-MM-DD
   startTime: string; // HH:MM or HH:MM:SS
-  endTime?: string | null; // HH:MM or HH:MM:SS (اختياري - يُحسب من المدة إن لم يُمرَّر)
   visitAddress?: string | null;
   visitNotes?: string | null;
 }
@@ -34,6 +33,7 @@ function addMinutesToTime(startTime: string, minutes: number): string {
   const h = parts[0] || 0;
   const m = parts[1] || 0;
   const total = h * 60 + m + minutes;
+  // معالجة الالتفاف بسلاسة بحيث لا يتداخل بالسالب أو بشكل خاطئ
   const nh = Math.floor(total / 60) % 24;
   const nm = total % 60;
   return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}:00`;
@@ -48,7 +48,7 @@ function normalizeTime(t: string): string {
   return `${h}:${m}:${s}`;
 }
 
-/** أسماء أيام الأسبوع كما تُخزَّن في Schedule */
+/** أسماء أيام الأسبوع كما تُخزَّن في Schedule */
 function getDayOfWeekName(dateStr: string): string {
   const names = [
     "Sunday",
@@ -65,9 +65,10 @@ function getDayOfWeekName(dateStr: string): string {
 
 /**
  * منطق الحجز الموحد:
- * - قفل صف المزود نفسه لمنع أي حجز متزامن على مستوى كل خدماته وعياداته
+ * - السعر ووقت النهاية يُحسبان من السيرفر
  * - التحقق من اعتماد المزود والمؤسسة والخدمة والـ Assignment
- * - منع التعارض على مستوى المزود (كل خدماته) وعلى مستوى المريض
+ * - منع التعارض على مستوى المزود (كل خدماته)
+ * - قفل الصفوف لمنع الحجز المتزامن بشكل دقيق
  * - التحقق من جدول العمل الخاص بيوم الأسبوع إن وُجد
  */
 export async function bookAppointment(data: BookAppointmentInput) {
@@ -120,10 +121,10 @@ export async function bookAppointment(data: BookAppointmentInput) {
 
     const row = ps.rows[0];
 
-    // قفل صف المزود نفسه لمنع سباق الحجوزات المتزامنة على كل خدماته وعياداته
+    // قفل واضح وموجه على الـ Assignment لمنع سباق الحجوزات دون قفل عشوائي للجداول المرتبطة
     await client.query(
-      `SELECT 1 FROM public."Provider" WHERE "userId" = $1 FOR UPDATE`,
-      [row.providerId],
+      `SELECT 1 FROM public."ProviderAssignment" WHERE "assignmentId" = $1 FOR UPDATE`,
+      [row.assignmentId],
     );
 
     if (!row.psActive || !row.osActive) {
@@ -171,22 +172,12 @@ export async function bookAppointment(data: BookAppointmentInput) {
 
     const startTime = normalizeTime(data.startTime);
     const duration = Number(row.durationMinutes) || 30;
-    const endTime = data.endTime
-      ? normalizeTime(data.endTime)
-      : addMinutesToTime(startTime, duration);
-
-    if (endTime <= startTime) {
-      throw {
-        status: 400,
-        message: "endTime must be after startTime",
-        code: "INVALID_TIME_RANGE",
-      };
-    }
-
+    const endTime = addMinutesToTime(startTime, duration);
     const price = Number(row.price);
+
     const dayOfWeek = getDayOfWeekName(data.appointmentDate);
 
-    // 2) التحقق من جدول العمل: فحص ما إذا كان هناك جدول نشط في نفس يوم الأسبوع المختار
+    // 2) التحقق من جدول العمل: فحص ما إذا كان هناك جدول نشط في *نفس* يوم الأسبوع المختار
     const hasAnyScheduleForDay = await client.query(
       `SELECT 1 FROM public."Schedule"
        WHERE "assignmentId" = $1 AND "isActive" = TRUE AND "dayOfWeek" = $2
@@ -194,6 +185,7 @@ export async function bookAppointment(data: BookAppointmentInput) {
       [row.assignmentId, dayOfWeek],
     );
 
+    // التحقق من أن الموعد يقع ضمن فترات العمل في نفس اليوم
     const scheduleCheck = await client.query(
       `SELECT "scheduleId", "startTime", "endTime", "deliveryMode"
        FROM public."Schedule"
@@ -206,6 +198,7 @@ export async function bookAppointment(data: BookAppointmentInput) {
       [row.assignmentId, dayOfWeek, startTime, endTime],
     );
 
+    // إذا وُجد جدول نشط في هذا اليوم ولكن الموعد لا يقع ضمن أي فترة منها -> خارج الجدول
     if (
       hasAnyScheduleForDay.rows.length > 0 &&
       scheduleCheck.rows.length === 0
@@ -217,7 +210,7 @@ export async function bookAppointment(data: BookAppointmentInput) {
       };
     }
 
-    // 3) منع التعارض على مستوى المزود (كل خدماته وعياداته)
+    // 3) منع التعارض على مستوى المزود (كل خدماته) وليس فقط نفس providerService
     const conflict = await client.query(
       `SELECT a."appointmentId"
        FROM public."Appointment" a
@@ -230,7 +223,8 @@ export async function bookAppointment(data: BookAppointmentInput) {
          AND a."status" NOT IN ('Cancelled')
          AND a."startTime" < $4::time
          AND a."endTime" > $3::time
-       LIMIT 1`,
+       LIMIT 1
+       FOR UPDATE`,
       [row.providerId, data.appointmentDate, startTime, endTime],
     );
 
@@ -242,28 +236,7 @@ export async function bookAppointment(data: BookAppointmentInput) {
       };
     }
 
-    // 4) منع المريض من حجز موعدين متداخلين في نفس الوقت
-    const patientConflict = await client.query(
-      `SELECT "appointmentId"
-       FROM public."Appointment"
-       WHERE "patientId" = $1
-         AND "appointmentDate" = $2
-         AND "status" NOT IN ('Cancelled')
-         AND "startTime" < $4::time
-         AND "endTime" > $3::time
-       LIMIT 1`,
-      [data.patientId, data.appointmentDate, startTime, endTime],
-    );
-
-    if (patientConflict.rows.length > 0) {
-      throw {
-        status: 409,
-        message: "You already have another appointment during this time slot",
-        code: "PATIENT_SLOT_CONFLICT",
-      };
-    }
-
-    // 5) الإدراج
+    // 4) الإدراج
     const insert = await client.query(
       `INSERT INTO public."Appointment"
          ("patientId", "providerServiceId", "appointmentDate", "startTime", "endTime",

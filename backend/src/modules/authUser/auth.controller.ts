@@ -282,25 +282,6 @@ export class AuthController {
     },
   );
 
-  static registerWithGoogle = catchAsync(
-    async (req: Request, res: Response): Promise<void> => {
-      try {
-        const result = await AuthService.registerWithGoogle(req.body || {});
-        res.status(201).json(
-          successResponse(result, "Google registration completed successfully"),
-        );
-      } catch (err: any) {
-        res.status(getErrorStatus(err)).json(
-          errorResponse(
-            err?.message || "Google registration failed",
-            err?.code || "GOOGLE_REGISTRATION_FAILED",
-            err?.data,
-          ),
-        );
-      }
-    },
-  );
-
   static hardDeleteUser = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       try {

@@ -128,7 +128,9 @@ export class GoogleAuthService {
     const supabaseUser = userData.user;
     const isGoogleIdentity =
       supabaseUser.app_metadata?.provider === "google" ||
-      (supabaseUser.identities || []).some((identity) => identity.provider === "google");
+      (supabaseUser.identities || []).some(
+        (identity) => identity.provider === "google",
+      );
     if (!isGoogleIdentity) {
       throw {
         status: 403,
@@ -184,7 +186,10 @@ export class GoogleAuthService {
     const currentStatus = normalizeStatus(user.status);
 
     // 1. تفعيل حساب المريض أو الأدمن تلقائياً طالما دخل بحساب Google موثق
-    if ((role === "patient" || role === "admin") && currentStatus !== "active") {
+    if (
+      (role === "patient" || role === "admin") &&
+      currentStatus !== "active"
+    ) {
       await pool.query(
         `UPDATE public."User" SET "status" = 'Active' WHERE "userId" = $1`,
         [user.userId],
