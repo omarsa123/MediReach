@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:medireach/feature/doctor/widgets/screen_header.dart';
+import '../../../../feature/doctor/widgets/screen_header.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/patient_details_model.dart';
 import '../../widgets/detail_info_row.dart';
@@ -70,7 +70,10 @@ class DoctorPatientDetailsView extends StatelessWidget {
                   if (patient.medicalHistory.isEmpty)
                     const Text(
                       'No medical history recorded',
-                      style: TextStyle(fontSize: 13, color: AppColors.dashMuted),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.dashMuted,
+                      ),
                     )
                   else
                     for (final item in patient.medicalHistory)
@@ -79,7 +82,9 @@ class DoctorPatientDetailsView extends StatelessWidget {
                         child: Text(
                           item,
                           style: const TextStyle(
-                              fontSize: 13, color: AppColors.dashMuted),
+                            fontSize: 13,
+                            color: AppColors.dashMuted,
+                          ),
                         ),
                       ),
                   const SizedBox(height: 12),
@@ -88,7 +93,10 @@ class DoctorPatientDetailsView extends StatelessWidget {
                   if (patient.recentVisits.isEmpty)
                     const Text(
                       'No previous visits',
-                      style: TextStyle(fontSize: 13, color: AppColors.dashMuted),
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.dashMuted,
+                      ),
                     )
                   else
                     for (final v in patient.recentVisits) VisitTile(visit: v),
