@@ -7,6 +7,7 @@ import { authRouter } from "./modules/authUser/auth.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
 import { patientRouter } from "./modules/patient/patient.routes.js";
 import { providerRouter } from "./modules/provider/provider.routes.js";
+import { rateRouter } from "./modules/rate/rate.routes.js";
 import { EmailService } from "./services/email.service.js";
 
 dotenv.config();
@@ -59,6 +60,7 @@ app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/users", userRouter);
 app.use("/api/v1/patients", patientRouter);
 app.use("/api/v1/providers", providerRouter);
+app.use("/api/v1/rates", rateRouter);
 
 // ---------- 404 ----------
 app.use((_req, res) => {
@@ -98,6 +100,7 @@ const startServer = async () => {
       console.log(`   Users base path: /api/v1/users`);
       console.log(`   Patients base path: /api/v1/patients`);
       console.log(`   Providers base path: /api/v1/providers`);
+      console.log(`   Rates base path: /api/v1/rates`);
     });
   } catch (error) {
     console.error("Failed to start server:", error);

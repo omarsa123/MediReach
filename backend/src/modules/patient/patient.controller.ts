@@ -1,5 +1,7 @@
 import type { Request, Response } from "express";
 import { PatientModel } from "./patient.model.js";
+import { StorageService } from "../../services/storage.service.js";
+import { bookAppointment } from "../appointment/appointment.service.js";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
 
@@ -38,9 +40,25 @@ export class PatientController {
         return;
       }
 
+      const payload = { ...req.body };
+      const rawImage =
+        payload.profileImageBase64 ??
+        (typeof payload.profilePictureUrl === "string" &&
+        payload.profilePictureUrl.startsWith("data:image/")
+          ? payload.profilePictureUrl
+          : undefined);
+
+      if (rawImage) {
+        payload.profilePictureUrl = await StorageService.uploadProfileImage(
+          rawImage,
+          user.userId,
+        );
+        delete payload.profileImageBase64;
+      }
+
       const updatedProfile = await PatientModel.updatePatientProfile(
         user.userId,
-        req.body,
+        payload,
       );
       if (!updatedProfile) {
         res
@@ -119,19 +137,20 @@ export class PatientController {
         visitNotes,
       } = req.body;
 
-      if (!providerServiceId || !appointmentDate || !startTime || !endTime) {
+      if (!providerServiceId || !appointmentDate || !startTime) {
         res
           .status(400)
           .json(
             errorResponse(
-              "providerServiceId, appointmentDate, startTime, and endTime are required",
+              "providerServiceId, appointmentDate, and startTime are required",
               "MISSING_FIELDS",
             ),
           );
         return;
       }
 
-      const appointment = await PatientModel.createAppointment(user.userId, {
+      const appointment = await bookAppointment({
+        patientId: user.userId,
         providerServiceId: Number(providerServiceId),
         appointmentDate,
         startTime,

@@ -49,14 +49,12 @@ export interface UpdateProfileInput {
 export class UserModel {
   static async createFromAuth(
     userId: string,
-    data: RegisterInput & { profileImageBase64?: string }, // لو الـ RegisterInput مش مشمول فيها
+    data: RegisterInput & { profileImageBase64?: string },
     explicitPasswordHash?: string,
   ) {
     let profilePictureUrl = data.profilePictureUrl || null;
 
-    // التحقق من وجود صورة مرفوعة كـ Base64 (سواء للمريض أو المزود)
     if (data.profileImageBase64) {
-      // رفع الصورة باستخدام الخدمة المستقلة وحفظ الرابط الناتج
       profilePictureUrl = await StorageService.uploadProfileImage(
         data.profileImageBase64,
         userId,
@@ -91,16 +89,15 @@ export class UserModel {
           data.phone,
           data.address ?? null,
           initialStatus,
-          profilePictureUrl, // <-- تم التعديل هنا لاستخدام الرابط الجديد بعد الرفع
+          profilePictureUrl,
         ],
       );
 
       const user = insertUser.rows[0];
 
-      // إنشاء الصف في الجدول الفرعي حسب الـ Role
       await this.createRoleRow(client, userId, {
         ...data,
-        profilePictureUrl, // تمرير الرابط للجدول الفرعي أيضاً لو محتاجه
+        profilePictureUrl,
       });
 
       await client.query("COMMIT");
@@ -267,6 +264,16 @@ export class UserModel {
     );
 
     if (result.rows.length === 0) return null;
+
+    if (data.profilePictureUrl !== undefined) {
+      await pool.query(
+        `UPDATE public."Provider"
+         SET "profilePictureUrl" = $1
+         WHERE "userId" = $2`,
+        [data.profilePictureUrl, userId],
+      );
+    }
+
     return this.findById(userId);
   }
 

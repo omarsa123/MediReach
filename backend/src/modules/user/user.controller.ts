@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { UserModel } from "./user.model.js";
+import { StorageService } from "../../services/storage.service.js";
 import { catchAsync } from "../../utils/catchAsync.js";
 import {
   errorResponse,
@@ -34,11 +35,11 @@ export class UserController {
         return;
       }
 
-      const body = req.body;
+      const payload = { ...req.body };
 
       if (
-        body.username &&
-        (await UserModel.isUsernameTaken(body.username, user.userId))
+        payload.username &&
+        (await UserModel.isUsernameTaken(payload.username, user.userId))
       ) {
         res
           .status(409)
@@ -48,8 +49,8 @@ export class UserController {
         return;
       }
       if (
-        body.phone &&
-        (await UserModel.isPhoneTaken(body.phone, user.userId))
+        payload.phone &&
+        (await UserModel.isPhoneTaken(payload.phone, user.userId))
       ) {
         res
           .status(409)
@@ -62,7 +63,22 @@ export class UserController {
         return;
       }
 
-      const updated = await UserModel.updateProfile(user.userId, body);
+      const rawImage =
+        payload.profileImageBase64 ??
+        (typeof payload.profilePictureUrl === "string" &&
+        payload.profilePictureUrl.startsWith("data:image/")
+          ? payload.profilePictureUrl
+          : undefined);
+
+      if (rawImage) {
+        payload.profilePictureUrl = await StorageService.uploadProfileImage(
+          rawImage,
+          user.userId,
+        );
+        delete payload.profileImageBase64;
+      }
+
+      const updated = await UserModel.updateProfile(user.userId, payload);
 
       if (!updated) {
         res.status(404).json(errorResponse("User not found", "NOT_FOUND"));
