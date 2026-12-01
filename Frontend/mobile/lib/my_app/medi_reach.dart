@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:medireach/feature/doctor/data/datasources/doctor_remote_data_source.dart';
 import 'package:medireach/feature/patient/presentation/views/patient_home_view.dart';
+import '../core/network/api_client.dart';
 import '../feature/auth/presentation/view/new_password_view.dart';
 import '../feature/patient/view_model/patient_cubit.dart';
 
@@ -23,14 +25,16 @@ import '../feature/auth/presentation/view/reset_password_view.dart';
 import '../feature/auth/presentation/view/select_role.dart';
 import '../feature/auth/presentation/view/splash_view.dart';
 import '../feature/auth/widgets/auth_snack_bar.dart';
-import '../feature/doctor/presentation/view/doctor_dashboard_view.dart';
+import '../feature/doctor/data/repositories/doctor_repository.dart';
+import '../feature/doctor/presentation/cubit/doctor_cubit.dart';
+import '../feature/doctor/presentation/view/doctor_main_view.dart';
 
 class Medireach extends StatefulWidget {
   const Medireach({super.key});
 
   @override
   State<Medireach> createState() => _MedireachState();
-}
+} 
 
 class _MedireachState extends State<Medireach> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
@@ -167,6 +171,8 @@ class _MedireachState extends State<Medireach> {
       providers: [
         BlocProvider<AuthCubit>(create: (_) => AuthCubit(AuthRepository())),
         BlocProvider<PatientCubit>(create: (_) => PatientCubit()),
+        BlocProvider<DoctorCubit>(create: (_) => DoctorCubit()),
+
       ],
       child: MaterialApp(
         navigatorKey: _navigatorKey,
@@ -175,10 +181,6 @@ class _MedireachState extends State<Medireach> {
           fontFamily: 'Inter',
           scaffoldBackgroundColor: Colors.white,
         ),
-        // Always restore/validate the authentication session before opening
-        // protected Patient or Provider screens. Starting directly at
-        // PatientHomeView bypasses login and leaves the Patient APIs without
-        // an access token.
         home: const SplashView(),
         onGenerateRoute: (settings) {
           final name = settings.name ?? '';
@@ -246,7 +248,8 @@ class _MedireachState extends State<Medireach> {
             '/forgot_password': (_) => const ForgotPasswordView(),
             '/reset_password': (_) => const ResetPasswordView(),
             '/email_verification': (_) => const EmailVerificationView(),
-            '/doctor_dashboard': (_) => const DoctorDashboardView(),
+            '/doctor_dashboard': (_) => const DoctorMainView(),
+            '/doctor_main': (_) => const DoctorMainView(),
             '/auth_login': (_) => const AuthLoginPage(),
             '/patient_home': (_) => const PatientHomeView(),
             '/new_password': (context) {
@@ -270,6 +273,15 @@ class _MedireachState extends State<Medireach> {
             return MaterialPageRoute(settings: settings, builder: builder);
           }
           return null;
+        },
+        onUnknownRoute: (settings) {
+          return MaterialPageRoute(
+            settings: settings,
+            builder: (_) => const Scaffold(
+              backgroundColor: Colors.white,
+              body: Center(child: CircularProgressIndicator()),
+            ),
+          );
         },
       ),
     );

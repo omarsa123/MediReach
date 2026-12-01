@@ -5,7 +5,7 @@ class PatientVisit {
   final String title;
 }
 
-/// بيانات المريض اللي الدكتور بيشوفها. هتتبدل بـ fromJson لما الـ API يجهز
+/// بيانات المريض اللي الدكتور بيشوفها
 class PatientDetailsModel {
   const PatientDetailsModel({
     required this.id,
@@ -35,26 +35,74 @@ class PatientDetailsModel {
   final List<PatientVisit> recentVisits;
   final String? imagePath;
 
-  /// داتا تجريبية، امسحيها بعد الربط
-  static const sample = PatientDetailsModel(
+  /// داتا تجريبية مؤقتة، امسحيها بعد الربط النهائي
+  static const PatientDetailsModel sample = PatientDetailsModel(
     id: '1',
     name: 'Ahmed Mohamed',
     gender: 'Male',
-    age: 28,
+    age: 32,
     bloodType: 'O+',
-    patientCode: '#PT-00248',
-    phone: '+20 100 123 4567',
-    email: 'ahmed.mohamed@email.com',
-    dateOfBirth: '15 March 1998',
-    medicalHistory: [
-      'Hypertension · Diagnosed in 2023',
-      'No known allergies',
-    ],
+    patientCode: 'PAT-101',
+    phone: '01012345678',
+    email: 'ahmed.mohamed@example.com',
+    dateOfBirth: '1994-05-12',
+    medicalHistory: ['No chronic conditions'],
     recentVisits: [
       PatientVisit(
-        dateLabel: '20 June 2026',
-        title: 'Routine cardiology checkup',
+        dateLabel: '24 Jun 2026',
+        title: 'General consultation',
       ),
     ],
+    imagePath: null,
   );
+
+  factory PatientDetailsModel.fromJson(Map<String, dynamic> json) {
+    final rawHistory =
+        json['medicalHistory'] ?? json['medical_history'] ?? const [];
+    final parsedHistory = rawHistory is List
+        ? rawHistory.map((e) => e.toString()).toList()
+        : <String>[];
+
+    final rawVisits =
+        json['recentVisits'] ?? json['recent_visits'] ?? const [];
+    final parsedVisits = rawVisits is List
+        ? rawVisits.whereType().map((v) {
+            return PatientVisit(
+              dateLabel: (v['dateLabel'] ?? v['date_label'] ?? v['date'] ?? '')
+                  .toString(),
+              title: (v['title'] ?? v['reason'] ?? v['type'] ?? 'Visit')
+                  .toString(),
+            );
+          }).toList()
+        : <PatientVisit>[];
+
+    final resolvedId = (json['id'] ?? json['_id'] ?? '').toString();
+
+    return PatientDetailsModel(
+      id: resolvedId,
+      name: (json['name'] ?? json['fullName'] ?? 'Unknown Patient').toString(),
+      gender: (json['gender'] ?? 'N/A').toString(),
+      age: _parseInt(json['age'], fallback: 0),
+      bloodType:
+          (json['bloodType'] ?? json['blood_type'] ?? 'N/A').toString(),
+      patientCode: (json['patientCode'] ??
+              json['patient_code'] ??
+              resolvedId)
+          .toString(),
+      imagePath:
+          (json['imagePath'] ?? json['image_path'] ?? json['avatar'])?.toString(),
+      phone: (json['phone'] ?? json['phoneNumber'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      dateOfBirth:
+          (json['dateOfBirth'] ?? json['date_of_birth'] ?? '').toString(),
+      medicalHistory: parsedHistory,
+      recentVisits: parsedVisits,
+    );
+  }
+
+  static int _parseInt(dynamic value, {required int fallback}) {
+    if (value is int) return value;
+    if (value == null) return fallback;
+    return int.tryParse(value.toString()) ?? fallback;
+  }
 }

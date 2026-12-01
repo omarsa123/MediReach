@@ -1,11 +1,15 @@
-
 import 'package:flutter/material.dart';
-import 'package:medireach/feature/doctor/data/models/appointment_details_model.dart';
-import 'package:medireach/feature/doctor/presentation/view/doctor_appointment_details_view.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/appointment_model.dart';
+import '../../data/models/doctor_appointment.dart';
 import '../../widgets/appointment_card.dart';
 import '../../widgets/appointments_tab_bar.dart';
+import '../../widgets/load_error_view.dart';
+import '../cubit/doctor_cubit.dart';
+import '../cubit/doctor_state.dart';
+import 'doctor_appointment_details_view.dart';
 
 class DoctorAppointmentsView extends StatefulWidget {
   const DoctorAppointmentsView({super.key, this.onBack});
@@ -22,47 +26,21 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
 
   static const _tabs = ['Today', 'Upcoming', 'Completed'];
 
-  static const _today = [
-    AppointmentModel(
-      id: '1',
-      patientName: 'Ahmed Mohamed',
-      type: 'General consultation',
-      durationMinutes: 30,
-      dateLabel: '24 Jun 2026 · 10:00 AM',
-      status: AppointmentStatus.confirmed,
-    ),
-    AppointmentModel(
-      id: '2',
-      patientName: 'Mona Hassan',
-      type: 'General consultation',
-      durationMinutes: 30,
-      dateLabel: '24 Jun 2026 · 11:30 AM',
-      status: AppointmentStatus.pending,
-    ),
-    AppointmentModel(
-      id: '3',
-      patientName: 'Omar Khaled',
-      type: 'General consultation',
-      durationMinutes: 30,
-      dateLabel: '24 Jun 2026 · 01:00 PM',
-      status: AppointmentStatus.confirmed,
-    ),
-    AppointmentModel(
-      id: '4',
-      patientName: 'Nour Ahmed',
-      type: 'General consultation',
-      durationMinutes: 30,
-      dateLabel: '24 Jun 2026 · 02:30 PM',
-      status: AppointmentStatus.confirmed,
-    ),
-  ];
+  List<DoctorAppointment> _itemsFor(DoctorState state) => switch (_tabIndex) {
+        0 => state.today,
+        1 => state.upcoming,
+        _ => state.completed,
+      };
 
-  List<AppointmentModel> get _current =>
-      _tabIndex == 0 ? _today : const []; // TODO: Upcoming / Completed
+  String get _heading => switch (_tabIndex) {
+        0 => DoctorAppointment.longDate(DateTime.now()),
+        1 => 'Upcoming appointments',
+        _ => 'Completed appointments',
+      };
 
   @override
   Widget build(BuildContext context) {
-    final items = _current;
+    final cubit = context.read<DoctorCubit>();
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -83,9 +61,9 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Wednesday, 24 June', // TODO: من التاريخ الحقيقي (intl)
-                    style: TextStyle(
+                  Text(
+                    _heading,
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
                       color: AppColors.dashTitle,
@@ -101,45 +79,67 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
                     ),
                     child: const Text(
                       'Filter',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
               Expanded(
-                child: items.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No appointments here yet',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: AppColors.dashText,
-                          ),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.only(bottom: 24),
-                        itemCount: items.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 14),
-                        itemBuilder: (context, i) => AppointmentCard(
-                          appointment: items[i],
-                          onTap: () {
-                            final details = AppointmentDetailsModel.samples[items[i].id];
-                            if (details == null) return; // مفيش تفاصيل لده لسه
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => DoctorAppointmentDetailsView(details: details),
+                child: BlocBuilder<DoctorCubit, DoctorState>(
+                  builder: (context, state) {
+                    if (!state.hasData && state.status == DoctorStatus.failure) {
+                      return LoadErrorView(
+                        message: state.message,
+                        onRetry: cubit.loadAppointments,
+                      );
+                    }
+                    if (!state.hasData && state.status != DoctorStatus.success) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+
+                    final items = _itemsFor(state);
+
+                    return RefreshIndicator(
+                      onRefresh: cubit.loadAppointments,
+                      child: items.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: const [
+                                SizedBox(height: 120),
+                                Center(
+                                  child: Text(
+                                    'No appointments here yet',
+                                    style: TextStyle(
+                                        fontSize: 14,
+                                        color: AppColors.dashText),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.only(bottom: 24),
+                              itemCount: items.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 14),
+                              itemBuilder: (context, i) => AppointmentCard(
+                                appointment:
+                                    AppointmentModel.fromAppointment(items[i]),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => DoctorAppointmentDetailsView(
+                                      appointmentId: items[i].id,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            );
-                          },
-                          onMoreTap: () {}, // TODO
-                        ),
-                      ),
+                            ),
+                    );
+                  },
+                ),
               ),
             ],
           ),
@@ -162,11 +162,8 @@ class _Header extends StatelessWidget {
           onPressed: onBack,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
-          icon: const Icon(
-            Icons.arrow_back,
-            size: 24,
-            color: AppColors.dashAccent,
-          ),
+          icon: const Icon(Icons.arrow_back,
+              size: 24, color: AppColors.dashAccent),
         ),
         const SizedBox(width: 14),
         const Text(
@@ -182,11 +179,8 @@ class _Header extends StatelessWidget {
           onPressed: () {}, // TODO: notifications
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
-          icon: const Icon(
-            Icons.notifications_none,
-            size: 26,
-            color: AppColors.dashAccent,
-          ),
+          icon: const Icon(Icons.notifications_none,
+              size: 26, color: AppColors.dashAccent),
         ),
       ],
     );

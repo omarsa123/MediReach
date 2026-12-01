@@ -8,16 +8,18 @@ import '../../widgets/patient_info_card.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/visit_tile.dart';
 
+/// شاشة بتاخد المريض جاهز (من الـ constructor). الباك اند مفيهوش endpoint
+/// لتفاصيل المريض لسه، فمفيش Cubit هنا.
 class DoctorPatientDetailsView extends StatelessWidget {
   const DoctorPatientDetailsView({super.key, required this.patient});
 
   final PatientDetailsModel patient;
 
-  void _onViewRecords() {
+  void _onViewRecords(BuildContext context) {
     // TODO: navigate to the patient's medical records
   }
 
-  void _onWritePrescription() {
+  void _onWritePrescription(BuildContext context) {
     // TODO: navigate to write prescription
   }
 
@@ -32,7 +34,7 @@ class DoctorPatientDetailsView extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 children: [
-                  ScreenHeader(title: 'Patient details'),
+                  const ScreenHeader(title: 'Patient details'),
                   const SizedBox(height: 20),
                   PatientInfoCard(
                     name: patient.name,
@@ -102,14 +104,14 @@ class DoctorPatientDetailsView extends StatelessWidget {
                 children: [
                   FilledActionButton(
                     label: 'View medical records',
-                    onTap: _onViewRecords,
+                    onTap: () => _onViewRecords(context),
                     backgroundColor: AppColors.dashActionBg,
                     foregroundColor: AppColors.dashValue,
                   ),
                   const SizedBox(height: 12),
                   FilledActionButton(
                     label: 'Write prescription',
-                    onTap: _onWritePrescription,
+                    onTap: () => _onWritePrescription(context),
                     backgroundColor: AppColors.dashAccent,
                     foregroundColor: Colors.white,
                   ),

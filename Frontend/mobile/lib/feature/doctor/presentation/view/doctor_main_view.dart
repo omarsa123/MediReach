@@ -25,7 +25,7 @@ class _DoctorMainViewState extends State<DoctorMainView> {
       body: IndexedStack(
         index: _currentIndex,
         children: [
-          const DoctorDashboardView(),
+          DoctorDashboardView(onSeeAll: () => _goTo(1)),
           DoctorAppointmentsView(onBack: () => _goTo(0)),
           const DoctorPatientDetailsView(patient: PatientDetailsModel.sample), 
           const _Placeholder('Messages'), // TODO

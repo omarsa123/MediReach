@@ -2,26 +2,33 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import 'user_avatar.dart';
 
+/// كارت المريض. العمر وفصيلة الدم اختياريين لأن الـ API ممكن ما يرجعهمش
 class PatientInfoCard extends StatelessWidget {
   const PatientInfoCard({
     super.key,
     required this.name,
-    required this.gender,
-    required this.age,
-    required this.bloodType,
     required this.patientCode,
+    this.gender,
+    this.age,
+    this.bloodType,
     this.imagePath,
   });
 
   final String name;
-  final String gender;
-  final int age;
-  final String bloodType;
   final String patientCode;
+  final String? gender;
+  final int? age;
+  final String? bloodType;
   final String? imagePath;
 
   @override
   Widget build(BuildContext context) {
+    final meta = [
+      if (gender != null && gender!.isNotEmpty) gender!,
+      if (age != null) '$age years old',
+      if (bloodType != null && bloodType!.isNotEmpty) 'Blood type $bloodType',
+    ].join(' · ');
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -45,12 +52,14 @@ class PatientInfoCard extends StatelessWidget {
                     color: AppColors.dashTitle,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '$gender · $age years old · Blood type $bloodType',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.dashLabel),
-                ),
+                if (meta.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    meta,
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.dashLabel),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Text(
                   'Patient ID: $patientCode',
