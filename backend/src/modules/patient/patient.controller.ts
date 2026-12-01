@@ -4,6 +4,7 @@ import { MedicalModel } from "../medical/medical.model.js";
 import { RateModel } from "../rate/rate.model.js";
 import { NotificationModel } from "../notification/notification.model.js";
 import { StorageService } from "../../services/storage.service.js";
+import { bookAppointment } from "../appointment/appointment.service.js";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
 
@@ -40,9 +41,25 @@ export class PatientController {
         return;
       }
 
+      const payload = { ...req.body };
+      const rawImage =
+        payload.profileImageBase64 ??
+        (typeof payload.profilePictureUrl === "string" &&
+        payload.profilePictureUrl.startsWith("data:image/")
+          ? payload.profilePictureUrl
+          : undefined);
+
+      if (rawImage) {
+        payload.profilePictureUrl = await StorageService.uploadProfileImage(
+          rawImage,
+          user.userId,
+        );
+        delete payload.profileImageBase64;
+      }
+
       const updatedProfile = await PatientModel.updatePatientProfile(
         user.userId,
-        req.body,
+        payload,
       );
       if (!updatedProfile) {
         res
@@ -226,7 +243,8 @@ export class PatientController {
         return;
       }
 
-      const appointment = await PatientModel.createAppointment(user.userId, {
+      const appointment = await bookAppointment({
+        patientId: user.userId,
         providerServiceId: Number(providerServiceId),
         appointmentDate: String(resolvedDate),
         startTime: String(startTime),
@@ -388,7 +406,7 @@ export class PatientController {
     },
   );
 
-  static uploadMedicalDocument = catchAsync(
+static uploadMedicalDocument = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       const user = (req as any).user;
       const { fileName, fileType, fileUrl, fileBase64, description } = req.body;

@@ -12,6 +12,24 @@ const BUCKETS: Record<UploadKind, string> = {
 };
 
 export class StorageService {
+  private static async ensurePublicBucket(bucket: string): Promise<void> {
+    const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
+    if (error || !data) {
+      const { error: createError } = await supabaseAdmin.storage.createBucket(
+        bucket,
+        { public: true },
+      );
+      if (createError && !createError.message.includes("already exists")) {
+        console.error("[StorageService] Bucket creation error:", createError);
+        throw {
+          status: 502,
+          message: `Storage bucket error: ${createError.message}`,
+          code: "STORAGE_BUCKET_ERROR",
+        };
+      }
+    }
+  }
+
   static async uploadProfileImage(
     image: unknown,
     userId: string,
@@ -26,19 +44,23 @@ export class StorageService {
       };
     }
 
-    const match = image.match(
-      /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/,
+    const cleaned = image.trim();
+    const match = cleaned.match(
+      /^data:(image\/(?:jpeg|jpg|png|webp));base64,([\s\S]+)$/i,
     );
     if (!match) {
       throw {
         status: 400,
-        message: "Unsupported image format. Use JPG, PNG or WEBP.",
+        message: "Unsupported image format. Use JPG, JPEG, PNG or WEBP.",
         code: "INVALID_IMAGE_FORMAT",
       };
     }
 
-    const mime = match[1];
-    const buffer = Buffer.from(match[2], "base64");
+    const rawMime = match[1].toLowerCase();
+    const mime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+    const base64Data = match[2].replace(/\s+/g, "");
+    const buffer = Buffer.from(base64Data, "base64");
+
     if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
       throw {
         status: 400,
@@ -49,8 +71,10 @@ export class StorageService {
 
     const ext = mime === "image/jpeg" ? "jpg" : mime.split("/")[1];
     const bucket = BUCKETS.profile;
-    const path = `${userId}/${Date.now()}.${ext}`;
 
+    await this.ensurePublicBucket(bucket);
+
+    const path = `${userId}/${Date.now()}.${ext}`;
     const { data, error } = await supabaseAdmin.storage
       .from(bucket)
       .upload(path, buffer, {
@@ -60,6 +84,7 @@ export class StorageService {
       });
 
     if (error || !data) {
+      console.error("[StorageService] Upload failed:", error);
       throw {
         status: 502,
         message: error?.message || "Image upload failed",

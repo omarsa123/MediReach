@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { ProviderModel } from "./provider.model.js";
+import { StorageService } from "../../services/storage.service.js";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
 import { RateModel } from "../rate/rate.model.js";
@@ -47,9 +48,25 @@ export class ProviderController {
         return;
       }
 
+      const payload = { ...req.body };
+      const rawImage =
+        payload.profileImageBase64 ??
+        (typeof payload.profilePictureUrl === "string" &&
+        payload.profilePictureUrl.startsWith("data:image/")
+          ? payload.profilePictureUrl
+          : undefined);
+
+      if (rawImage) {
+        payload.profilePictureUrl = await StorageService.uploadProfileImage(
+          rawImage,
+          user.userId,
+        );
+        delete payload.profileImageBase64;
+      }
+
       const updatedProfile = await ProviderModel.updateProviderProfile(
         user.userId,
-        req.body,
+        payload,
       );
       if (!updatedProfile) {
         res
