@@ -1,123 +1,155 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../../../core/constants/app_colors.dart';
 import '../../data/models/appointment_model.dart';
 import '../../widgets/appointment_card.dart';
 import '../../widgets/dashboard_header.dart';
+import '../../widgets/load_error_view.dart';
 import '../../widgets/overview_card.dart';
 import '../../widgets/quick_action_button.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/welcome_banner.dart';
+import '../cubit/doctor_cubit.dart';
+import '../cubit/doctor_state.dart';
+import 'doctor_appointment_details_view.dart';
 
 class DoctorDashboardView extends StatefulWidget {
-  const DoctorDashboardView({super.key});
+  const DoctorDashboardView({super.key, this.onSeeAll});
+
+  /// "See all" بتنقل لتاب المواعيد (DoctorMainView بيبعتها)
+  final VoidCallback? onSeeAll;
 
   @override
   State<DoctorDashboardView> createState() => _DoctorDashboardViewState();
 }
 
 class _DoctorDashboardViewState extends State<DoctorDashboardView> {
-
-  // داتا تجريبية، هتتبدل بداتا الـ API
-  static const _appointments = [
-    AppointmentModel(
-      id: '1',
-      patientName: 'Ahmed Mohamed',
-      type: 'General consultation',
-      durationMinutes: 30,
-      dateLabel: '24 Jun 2026 · 10:00 AM',
-      status: AppointmentStatus.confirmed,
-      // imagePath: AppAssets.patient1,
-    ),
-    AppointmentModel(
-      id: '2',
-      patientName: 'Mona Hassan',
-      type: 'General consultation',
-      durationMinutes: 30,
-      dateLabel: '24 Jun 2026 · 11:30 AM',
-      status: AppointmentStatus.pending,
-      // imagePath: AppAssets.patient2,
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    context.read<DoctorCubit>().loadDashboard();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final cubit = context.read<DoctorCubit>();
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          children: [
-            const DashboardHeader(),
-            const SizedBox(height: 24),
-            const WelcomeBanner(
-              doctorName: 'Dr. Sarah Johnson',
-              // imagePath: AppAssets.doctorImage,
-            ),
-            const SizedBox(height: 24),
-            const SectionHeader(title: 'Today’s overview'),
-            const SizedBox(height: 14),
-            const Row(
-              children: [
-                Expanded(
-                  child: OverviewCard(
-                    icon: Icons.calendar_month_outlined,
-                    value: '12',
-                    label: 'Appointments',
+        child: BlocBuilder<DoctorCubit, DoctorState>(
+          builder: (context, state) {
+            if (!state.hasData && state.status == DoctorStatus.failure) {
+              return LoadErrorView(
+                message: state.message,
+                onRetry: cubit.loadDashboard,
+              );
+            }
+            if (!state.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            final next = state.nextUp.take(3).toList();
+
+            return RefreshIndicator(
+              onRefresh: cubit.loadDashboard,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                children: [
+                  const DashboardHeader(),
+                  const SizedBox(height: 24),
+                  WelcomeBanner(
+                    doctorName: state.profile?.displayName ?? 'Doctor',
+                    imagePath: state.profile?.imageUrl,
                   ),
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: OverviewCard(
-                    icon: Icons.people_outline,
-                    value: '08',
-                    label: 'Patients',
+                  const SizedBox(height: 24),
+                  const SectionHeader(title: 'Today’s overview'),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OverviewCard(
+                          icon: Icons.calendar_month_outlined,
+                          value: '${state.todayCount}',
+                          label: 'Appointments',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OverviewCard(
+                          icon: Icons.people_outline,
+                          value: '${state.todayPatients}',
+                          label: 'Patients',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OverviewCard(
+                          icon: Icons.account_balance_wallet_outlined,
+                          value: 'EGP ${state.todayEarnings.toStringAsFixed(0)}',
+                          label: 'Earnings',
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: OverviewCard(
-                    icon: Icons.account_balance_wallet_outlined,
-                    value: '\$420',
-                    label: 'Earnings',
+                  const SizedBox(height: 24),
+                  SectionHeader(
+                    title: 'Upcoming appointments',
+                    actionLabel: 'See all',
+                    onActionTap: widget.onSeeAll,
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            SectionHeader(
-              title: 'Upcoming appointments',
-              actionLabel: 'See all',
-              onActionTap: () {
-                // TODO: navigate to appointments
-              },
-            ),
-            const SizedBox(height: 14),
-            for (final a in _appointments) ...[
-              AppointmentCard(appointment: a, onMoreTap: () {}),
-              const SizedBox(height: 14),
-            ],
-            const SizedBox(height: 10),
-            const SectionHeader(title: 'Quick actions'),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: QuickActionButton(
-                    icon: Icons.calendar_today_outlined,
-                    label: 'Availability',
-                    onTap: () {}, // TODO
+                  const SizedBox(height: 14),
+                  if (next.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'No upcoming appointments',
+                        style:
+                            TextStyle(fontSize: 14, color: AppColors.dashText),
+                      ),
+                    )
+                  else
+                    for (final a in next) ...[
+                      AppointmentCard(
+                        appointment: AppointmentModel.fromAppointment(a),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                DoctorAppointmentDetailsView(appointmentId: a.id),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                  const SizedBox(height: 10),
+                  const SectionHeader(title: 'Quick actions'),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: QuickActionButton(
+                          icon: Icons.calendar_today_outlined,
+                          label: 'Availability',
+                          onTap: () {}, // TODO: GET/POST /providers/schedules
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: QuickActionButton(
+                          icon: Icons.people_outline,
+                          label: 'My patients',
+                          onTap: () {}, // TODO: محتاج endpoint من الباك اند
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: QuickActionButton(
-                    icon: Icons.people_outline,
-                    label: 'My patients',
-                    onTap: () {}, // TODO
-                  ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

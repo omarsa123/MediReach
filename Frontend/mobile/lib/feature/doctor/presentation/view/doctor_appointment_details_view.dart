@@ -1,29 +1,62 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/constants/app_colors.dart';
-import '../../data/models/appointment_details_model.dart';
+import '../../data/models/appointment_status.dart';
+import '../../data/models/doctor_appointment.dart';
 import '../../widgets/detail_info_row.dart';
 import '../../widgets/filled_action_button.dart';
 import '../../widgets/patient_info_card.dart';
 import '../../widgets/status_chip.dart';
+import '../cubit/doctor_cubit.dart';
+import '../cubit/doctor_state.dart';
 
+/// بتاخد الـ id بس وبتقرا الموعد من الـ Cubit، عشان الحالة تتحدث قدامك
+/// لما تدوسي Accept / Decline / Start من غير ما نعيد فتح الشاشة.
 class DoctorAppointmentDetailsView extends StatelessWidget {
-  const DoctorAppointmentDetailsView({
-    super.key,
-    required this.details, // TODO: من الـ API
-  });
+  const DoctorAppointmentDetailsView({super.key, required this.appointmentId});
 
-  final AppointmentDetailsModel details;
+  final String appointmentId;
 
-  void _onAccept() {
-    // TODO: API accept
+  Future<void> _change(
+    BuildContext context,
+    AppointmentStatus next, {
+    bool popAfter = false,
+  }) async {
+    final error = await context
+        .read<DoctorCubit>()
+        .updateAppointmentStatus(appointmentId, next);
+    if (!context.mounted) return;
+
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    if (popAfter) Navigator.maybePop(context);
   }
 
-  void _onDecline() {
-    // TODO: API decline
-  }
-
-  void _onStartConsultation() {
-    // TODO: start video consultation
+  Future<void> _confirmDecline(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Decline this appointment?'),
+        content: const Text('The patient will be notified that it was cancelled.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Decline',
+                style: TextStyle(color: AppColors.dashDanger)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      await _change(context, AppointmentStatus.cancelled, popAfter: true);
+    }
   }
 
   @override
@@ -31,82 +64,173 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          children: [
-            _Header(onBack: () => Navigator.maybePop(context)),
-            const SizedBox(height: 20),
-            PatientInfoCard(
-              name: details.patientName,
-              gender: details.gender,
-              age: details.age,
-              bloodType: details.bloodType,
-              patientCode: details.patientCode,
-              imagePath: details.imagePath,
-            ),
-            const SizedBox(height: 14),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: StatusChip(status: details.status),
-            ),
-            const SizedBox(height: 22),
-            DetailInfoRow(
-              icon: Icons.calendar_today_outlined,
-              label: 'Appointment date',
-              value: details.dateLabel,
-            ),
-            const SizedBox(height: 26),
-            DetailInfoRow(
-              icon: Icons.access_time,
-              label: 'Time',
-              value: details.timeLabel,
-            ),
-            const SizedBox(height: 26),
-            DetailInfoRow(
-              icon: Icons.videocam_outlined,
-              label: 'Type',
-              value: details.consultationType,
-            ),
-            const SizedBox(height: 26),
-            Row(
+        child: BlocBuilder<DoctorCubit, DoctorState>(
+          builder: (context, state) {
+            final a = state.appointmentById(appointmentId);
+            if (a == null) {
+              return const Center(child: Text('Appointment not found'));
+            }
+            final busy = state.updatingId == a.id;
+
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               children: [
-                Expanded(
-                  child: FilledActionButton(
-                    label: 'Accept',
-                    onTap: _onAccept,
-                    backgroundColor: AppColors.dashAccent,
-                    foregroundColor: Colors.white,
-                  ),
+                const _Header(),
+                const SizedBox(height: 20),
+                PatientInfoCard(
+                  name: a.patientName,
+                  gender: a.patientGender,
+                  bloodType: a.patientBloodType,
+                  patientCode: a.patientCode,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledActionButton(
-                    label: 'Decline',
-                    onTap: _onDecline,
-                    backgroundColor: AppColors.dashDangerBg,
-                    foregroundColor: AppColors.dashDanger,
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: StatusChip(status: a.status),
+                ),
+                const SizedBox(height: 22),
+                DetailInfoRow(
+                  icon: Icons.calendar_today_outlined,
+                  label: 'Appointment date',
+                  value: a.dateLabel,
+                ),
+                const SizedBox(height: 26),
+                DetailInfoRow(
+                  icon: Icons.access_time,
+                  label: 'Time',
+                  value: a.timeLabel,
+                ),
+                const SizedBox(height: 26),
+                DetailInfoRow(
+                  icon: a.isOnline
+                      ? Icons.videocam_outlined
+                      : a.isHomeVisit
+                          ? Icons.home_outlined
+                          : Icons.apartment_outlined,
+                  label: 'Type',
+                  value: a.typeLabel,
+                ),
+                if (a.visitAddress != null) ...[
+                  const SizedBox(height: 26),
+                  DetailInfoRow(
+                    icon: Icons.location_on_outlined,
+                    label: 'Visit address',
+                    value: a.visitAddress!,
                   ),
+                ],
+                if (a.patientPhone != null) ...[
+                  const SizedBox(height: 26),
+                  DetailInfoRow(
+                    icon: Icons.phone_outlined,
+                    label: 'Patient phone',
+                    value: a.patientPhone!,
+                  ),
+                ],
+                const SizedBox(height: 26),
+                _Actions(
+                  appointment: a,
+                  busy: busy,
+                  onAccept: () => _change(context, AppointmentStatus.confirmed),
+                  onDecline: () => _confirmDecline(context),
+                  onStart: () => _change(context, AppointmentStatus.inProgress),
+                  // TODO: افتحي VideoCallView بعد ما تبدأ
+                  onComplete: () =>
+                      _change(context, AppointmentStatus.completed),
+                ),
+                const SizedBox(height: 20),
+                const Divider(height: 1, color: AppColors.dashNavBorder),
+                const SizedBox(height: 20),
+                _InfoSection(
+                  title: 'Reason for visit',
+                  body: a.visitNotes ?? 'No reason provided',
                 ),
               ],
-            ),
-            const SizedBox(height: 20),
-            const Divider(height: 1, color: AppColors.dashNavBorder),
-            const SizedBox(height: 20),
-            _InfoSection(title: 'Reason for visit', body: details.reason),
-            const SizedBox(height: 20),
-            _InfoSection(title: 'Patient notes', body: details.notes),
-            const SizedBox(height: 20),
-            FilledActionButton(
-              label: 'Start consultation',
-              icon: Icons.videocam_outlined,
-              onTap: _onStartConsultation,
-              backgroundColor: AppColors.dashActionBg,
-              foregroundColor: AppColors.dashValue,
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
+  }
+}
+
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.appointment,
+    required this.busy,
+    required this.onAccept,
+    required this.onDecline,
+    required this.onStart,
+    required this.onComplete,
+  });
+
+  final DoctorAppointment appointment;
+  final bool busy;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+  final VoidCallback onStart;
+  final VoidCallback onComplete;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (appointment.status) {
+      case AppointmentStatus.pending:
+        return Row(
+          children: [
+            Expanded(
+              child: FilledActionButton(
+                label: busy ? 'Please wait…' : 'Accept',
+                onTap: busy ? null : onAccept,
+                backgroundColor: AppColors.dashAccent,
+                foregroundColor: Colors.white,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledActionButton(
+                label: 'Decline',
+                onTap: busy ? null : onDecline,
+                backgroundColor: AppColors.dashDangerBg,
+                foregroundColor: AppColors.dashDanger,
+              ),
+            ),
+          ],
+        );
+
+      case AppointmentStatus.confirmed:
+        final canStart = appointment.canStartNow && !busy;
+        return Column(
+          children: [
+            FilledActionButton(
+              label: busy ? 'Please wait…' : 'Start consultation',
+              icon: Icons.videocam_outlined,
+              onTap: canStart ? onStart : null,
+              backgroundColor:
+                  canStart ? AppColors.dashAccent : AppColors.dashStatBg,
+              foregroundColor: canStart ? Colors.white : AppColors.dashMuted,
+            ),
+            if (!appointment.canStartNow) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Available 5 minutes before the appointment time',
+                style: TextStyle(fontSize: 11, color: AppColors.dashText),
+              ),
+            ],
+          ],
+        );
+
+      case AppointmentStatus.inProgress:
+        return FilledActionButton(
+          label: busy ? 'Please wait…' : 'Complete consultation',
+          icon: Icons.check_circle_outline,
+          onTap: busy ? null : onComplete,
+          backgroundColor: AppColors.dashActionBg,
+          foregroundColor: AppColors.dashValue,
+        );
+
+      case AppointmentStatus.completed:
+      case AppointmentStatus.cancelled:
+        return const SizedBox.shrink();
+    }
   }
 }
 
@@ -141,16 +265,14 @@ class _InfoSection extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onBack});
-
-  final VoidCallback onBack;
+  const _Header();
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
         IconButton(
-          onPressed: onBack,
+          onPressed: () => Navigator.maybePop(context),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
           icon: const Icon(Icons.arrow_back,

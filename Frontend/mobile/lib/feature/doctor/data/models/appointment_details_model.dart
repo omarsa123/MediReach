@@ -32,66 +32,65 @@ class AppointmentDetailsModel {
   final String notes;
   final String? imagePath;
 
+factory AppointmentDetailsModel.fromJson(Map<String, dynamic> json) {
+  final patientObj = json['patient'] is Map<String, dynamic>
+      ? json['patient'] as Map<String, dynamic>
+      : null;
 
-  /// داتا تجريبية لكل موعد بالـ id (البيانات الطبية من عندي كمثال، امسحيها بعد الربط)
-  static const samples = <String, AppointmentDetailsModel>{
-    '1': AppointmentDetailsModel(
-    id: '1',
-    patientName: 'Ahmed Mohamed',
-    gender: 'Male',
-    age: 28,
-    bloodType: 'O+',
-    patientCode: '#PT-00248',
-    status: AppointmentStatus.confirmed,
-    dateLabel: 'Wednesday, 24 June 2026',
-    timeLabel: '10:00 AM – 10:30 AM',
-    consultationType: 'Video consultation',
-    reason:
-        'Occasional chest discomfort and follow-up on recent blood test results.',
-    notes:
-        'No known allergies. Currently taking prescribed blood pressure medication.',
-  ),
-    '2': AppointmentDetailsModel(
-      id: '2',
-      patientName: 'Mona Hassan',
-      gender: 'Female',
-      age: 34,
-      bloodType: 'A+',
-      patientCode: '#PT-00251',
-      status: AppointmentStatus.pending,
-      dateLabel: 'Wednesday, 24 June 2026',
-      timeLabel: '11:30 AM – 12:00 PM',
-      consultationType: 'Video consultation',
-      reason: 'Persistent headaches over the past two weeks.',
-      notes: 'No known allergies.',
-    ),
-    '3': AppointmentDetailsModel(
-      id: '3',
-      patientName: 'Omar Khaled',
-      gender: 'Male',
-      age: 41,
-      bloodType: 'B+',
-      patientCode: '#PT-00263',
-      status: AppointmentStatus.confirmed,
-      dateLabel: 'Wednesday, 24 June 2026',
-      timeLabel: '01:00 PM – 01:30 PM',
-      consultationType: 'Video consultation',
-      reason: 'Routine check-up and blood pressure follow-up.',
-      notes: 'No known allergies.',
-    ),
-    '4': AppointmentDetailsModel(
-      id: '4',
-      patientName: 'Nour Ahmed',
-      gender: 'Female',
-      age: 26,
-      bloodType: 'O-',
-      patientCode: '#PT-00270',
-      status: AppointmentStatus.confirmed,
-      dateLabel: 'Wednesday, 24 June 2026',
-      timeLabel: '02:30 PM – 03:00 PM',
-      consultationType: 'Video consultation',
-      reason: 'Follow-up on recent lab results.',
-      notes: 'No known allergies.',
-    ),
-  };
+  final statusRaw = (json['status'] ?? '').toString().toLowerCase();
+  final parsedStatus =
+      (statusRaw == 'confirmed' || statusRaw == 'accepted' || statusRaw == 'completed')
+          ? AppointmentStatus.confirmed
+          : AppointmentStatus.pending;
+
+  return AppointmentDetailsModel(
+    patientName: (json['patientName'] ??
+            json['patient_name'] ??
+            patientObj?['name'] ??
+            'Unknown Patient')
+        .toString(),
+    gender: (json['gender'] ?? patientObj?['gender'] ?? 'N/A').toString(),
+    age: _parseInt(json['age'] ?? patientObj?['age'], fallback: 0),
+    bloodType: (json['bloodType'] ??
+            json['blood_type'] ??
+            patientObj?['bloodType'] ??
+            patientObj?['blood_type'] ??
+            'N/A')
+        .toString(),
+    patientCode: (json['patientCode'] ??
+            json['patient_code'] ??
+            json['id'] ??
+            json['_id'] ??
+            '')
+        .toString(),
+    imagePath: (json['imagePath'] ??
+            json['image_path'] ??
+            patientObj?['avatar'] ??
+            patientObj?['imagePath'])
+        ?.toString(),
+    status: parsedStatus,
+    dateLabel: (json['dateLabel'] ??
+            json['date_label'] ??
+            json['date'] ??
+            '')
+        .toString(),
+    timeLabel: (json['timeLabel'] ??
+            json['time_label'] ??
+            json['time'] ??
+            '')
+        .toString(),
+    consultationType: (json['consultationType'] ??
+            json['consultation_type'] ??
+            json['type'] ??
+            'General consultation')
+        .toString(),
+    reason: (json['reason'] ?? json['reasonForVisit'] ?? '').toString(),
+    notes: (json['notes'] ?? json['patientNotes'] ?? '').toString(), id: '',
+  );
+}
+static int _parseInt(dynamic value, {required int fallback}) {
+  if (value is int) return value;
+  if (value == null) return fallback;
+  return int.tryParse(value.toString()) ?? fallback;
+}
 }

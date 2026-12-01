@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 import '../data/models/appointment_model.dart';
+import 'status_style.dart';
 import 'user_avatar.dart';
 
 class AppointmentCard extends StatelessWidget {
@@ -15,11 +16,10 @@ class AppointmentCard extends StatelessWidget {
   final VoidCallback? onMoreTap;
   final VoidCallback? onTap;
 
-  bool get _isConfirmed => appointment.status == AppointmentStatus.confirmed;
-
   @override
   Widget build(BuildContext context) {
     const detailStyle = TextStyle(fontSize: 12, color: AppColors.dashText);
+    final status = appointment.status;
 
     return InkWell(
       onTap: onTap,
@@ -41,6 +41,8 @@ class AppointmentCard extends StatelessWidget {
                 children: [
                   Text(
                     appointment.patientName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -56,13 +58,11 @@ class AppointmentCard extends StatelessWidget {
                   Text(appointment.dateLabel, style: detailStyle),
                   const SizedBox(height: 6),
                   Text(
-                    _isConfirmed ? 'Confirmed' : 'Pending',
+                    status.label,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: _isConfirmed
-                          ? AppColors.dashAccent
-                          : AppColors.dashPending,
+                      color: status.color,
                     ),
                   ),
                 ],
