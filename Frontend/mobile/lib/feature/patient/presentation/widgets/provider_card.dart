@@ -19,6 +19,12 @@ class ProviderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final organizations = provider.serviceOrganizationNames.values.toSet();
+    final organizationLabel = organizations.length > 1
+        ? '${organizations.length} organizations'
+        : organizations.isNotEmpty
+            ? organizations.first
+            : provider.organization;
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(17),
@@ -91,7 +97,15 @@ class ProviderCard extends StatelessWidget {
                               ? '${provider.rating.toStringAsFixed(1)} (${provider.reviewCount})'
                               : 'No ratings yet',
                         ),
-                        _Meta(icon: Icons.payments_outlined, text: 'EGP ${provider.priceFor(selectedService).toStringAsFixed(0)}'),
+                        _Meta(
+                          icon: Icons.payments_outlined,
+                          text: 'EGP ${provider.priceFor(selectedService).toStringAsFixed(2)}',
+                        ),
+                        if (organizationLabel.isNotEmpty)
+                          _Meta(
+                            icon: Icons.business_outlined,
+                            text: organizationLabel,
+                          ),
                       ],
                     ),
                   ],

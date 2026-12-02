@@ -14,7 +14,7 @@ class ApiClient {
     if (_configuredBaseUrl.trim().isNotEmpty) {
       return _configuredBaseUrl.trim();
     }
-    return 'https://frolic-anyone-flagstick.ngrok-free.dev';
+    return '  https://spindle-trousers-scarce.ngrok-free.dev';
   }
 
   final String baseUrl;

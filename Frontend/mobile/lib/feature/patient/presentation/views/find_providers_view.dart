@@ -41,6 +41,8 @@ class _FindProvidersViewState extends State<FindProvidersView> {
   double _minPrice = 0;
   double _maxPrice = 1000;
   double _minRating = 0;
+  DateTime? _availableDate;
+  TimeOfDay? _availableTime;
   final Set<String> _sortBy = <String>{};
   bool _showSortOptions = false;
   String _searchQuery = '';
@@ -114,7 +116,8 @@ class _FindProvidersViewState extends State<FindProvidersView> {
   int get _activeFilterCount =>
       (_selectedSpecialties.isNotEmpty ? 1 : 0) +
       ((_minPrice > 0 || _maxPrice < _priceCeiling) ? 1 : 0) +
-      (_minRating > 0 ? 1 : 0);
+      (_minRating > 0 ? 1 : 0) +
+      ((_availableDate != null || _availableTime != null) ? 1 : 0);
 
   String get _sortLabel {
     if (_sortBy.isEmpty) return 'Recommended';
@@ -135,6 +138,7 @@ class _FindProvidersViewState extends State<FindProvidersView> {
       final matchesSpecialty = _selectedSpecialties.isEmpty ||
           _selectedSpecialties.contains(provider.specialty);
       final query = _searchQuery.trim().toLowerCase();
+      final matchesAvailability = _matchesAvailability(provider);
       final matchesSearch = query.isEmpty ||
           provider.name.toLowerCase().contains(query) ||
           provider.specialty.toLowerCase().contains(query) ||
@@ -143,6 +147,7 @@ class _FindProvidersViewState extends State<FindProvidersView> {
       return matchesService &&
           matchesType &&
           matchesSpecialty &&
+          matchesAvailability &&
           matchesSearch &&
           provider.priceFor(widget.initialService) >= _minPrice &&
           provider.priceFor(widget.initialService) <= _maxPrice &&
@@ -169,6 +174,52 @@ class _FindProvidersViewState extends State<FindProvidersView> {
     return result;
   }
 
+  bool _matchesAvailability(HealthcareProvider provider) {
+    if (_availableDate == null && _availableTime == null) return true;
+    if (provider.schedules.isEmpty) return false;
+
+    const weekdays = <int, List<String>>{
+      DateTime.monday: ['monday', 'mon'],
+      DateTime.tuesday: ['tuesday', 'tue', 'tues'],
+      DateTime.wednesday: ['wednesday', 'wed'],
+      DateTime.thursday: ['thursday', 'thu', 'thur', 'thurs'],
+      DateTime.friday: ['friday', 'fri'],
+      DateTime.saturday: ['saturday', 'sat'],
+      DateTime.sunday: ['sunday', 'sun'],
+    };
+    int? minutes(String value) {
+      final parts = value.trim().split(':');
+      if (parts.length < 2) return null;
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1].substring(0, 2));
+      if (hour == null || minute == null) return null;
+      return hour * 60 + minute;
+    }
+
+    final wantedDay = _availableDate == null
+        ? null : weekdays[_availableDate!.weekday]!;
+    final wantedTime = _availableTime == null
+        ? null : _availableTime!.hour * 60 + _availableTime!.minute;
+    final requestedMode = widget.initialService == null
+        ? null : _deliveryModeFor(widget.initialService!)?.toLowerCase();
+
+    return provider.schedules.any((schedule) {
+      final day = schedule.dayOfWeek.trim().toLowerCase();
+      if (wantedDay != null && !wantedDay.contains(day)) return false;
+      if (requestedMode != null && schedule.deliveryMode.trim().isNotEmpty) {
+        final mode = schedule.deliveryMode.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+        final requested = requestedMode.replaceAll(RegExp(r'[^a-z]'), '');
+        if (mode != requested) return false;
+      }
+      if (wantedTime != null) {
+        final start = minutes(schedule.startTime);
+        final end = minutes(schedule.endTime);
+        if (start == null || end == null || wantedTime < start || wantedTime > end) return false;
+      }
+      return true;
+    });
+  }
+
   Future<void> _openFilters() async {
     final result = await ProviderFiltersBottomSheet.show(
       context,
@@ -187,6 +238,8 @@ class _FindProvidersViewState extends State<FindProvidersView> {
       initialMinRating: _minRating,
       priceCeiling: _priceCeiling,
       ratingFilterAvailable: false,
+      initialAvailableDate: _availableDate,
+      initialAvailableTime: _availableTime,
     );
     if (result == null || !mounted) return;
     setState(() {
@@ -196,6 +249,8 @@ class _FindProvidersViewState extends State<FindProvidersView> {
       _minPrice = result.minPrice;
       _maxPrice = result.maxPrice;
       _minRating = result.minRating;
+      _availableDate = result.availableDate;
+      _availableTime = result.availableTime;
     });
   }
 

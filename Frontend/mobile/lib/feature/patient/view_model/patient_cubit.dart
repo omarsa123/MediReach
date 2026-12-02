@@ -32,6 +32,9 @@ class PatientCubit extends Cubit<PatientState> {
     }
   }
 
+  Future<List<HomeService>> getAvailableServices() =>
+      _execute(_repository.getAvailableServices);
+
   Future<Map<String, dynamic>> getPatientProfile() =>
       _execute(_repository.getPatientProfile);
 
@@ -60,6 +63,17 @@ class PatientCubit extends Cubit<PatientState> {
 
   Future<HealthcareProvider> getProviderDetails(String providerId) =>
       _execute(() => _repository.getProviderDetails(providerId));
+
+  Future<List<String>> getProviderAvailability({
+    required HealthcareProvider provider,
+    required HomeService service,
+    required DateTime date,
+  }) =>
+      _execute(() => _repository.getProviderAvailability(
+            provider: provider,
+            service: service,
+            date: date,
+          ));
 
   Future<List<PatientAppointment>> getAppointments({String? status}) =>
       _execute(() => _repository.getAppointments(status: status));

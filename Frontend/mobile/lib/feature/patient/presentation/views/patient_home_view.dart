@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:medireach/feature/patient/view_model/patient_cubit.dart';
 import 'package:medireach/core/services/user_preferences.dart';
 import 'package:medireach/feature/patient/data/models/patient_ui_models.dart';
-import 'package:medireach/feature/patient/data/local/patient_mock_data.dart';
 import '../theme/patient_ui_theme.dart';
 import '../widgets/home_service_card.dart';
 import '../widgets/patient_bottom_navigation.dart';
@@ -60,6 +59,8 @@ class _PatientHomeViewState extends State<PatientHomeView> {
     // providers or appointments that were fetched successfully (and vice versa).
     final providersFuture = cubit.searchProviders().then<Object?>((value) => value)
         .catchError((_) => <HealthcareProvider>[]);
+    final servicesFuture = cubit.getAvailableServices().then<Object?>((value) => value)
+        .catchError((_) => <HomeService>[]);
     final appointmentsFuture = cubit.getAppointments().then<Object?>((value) => value)
         .catchError((_) => <PatientAppointment>[]);
     final profileFuture = cubit.getPatientProfile().then<Object?>((value) => value)
@@ -67,14 +68,16 @@ class _PatientHomeViewState extends State<PatientHomeView> {
 
     final results = await Future.wait<Object?>([
       providersFuture,
+      servicesFuture,
       appointmentsFuture,
       profileFuture,
     ]);
     if (!mounted) return;
 
     final providers = results[0] as List<HealthcareProvider>;
-    final appointments = results[1] as List<PatientAppointment>;
-    final profile = results[2] as Map<String, dynamic>;
+    final services = results[1] as List<HomeService>;
+    final appointments = results[2] as List<PatientAppointment>;
+    final profile = results[3] as Map<String, dynamic>;
 
     final upcoming = appointments
         .where((a) =>
@@ -96,7 +99,7 @@ class _PatientHomeViewState extends State<PatientHomeView> {
     if (!mounted) return;
     setState(() {
       _topProviders = providers.take(3).toList();
-      _homeServices = _servicesFromProviders(providers);
+      _homeServices = services;
       _nextAppointment = upcoming.isEmpty ? null : upcoming.first;
       if (apiName.isNotEmpty) {
         _patientName = apiName;
@@ -107,34 +110,6 @@ class _PatientHomeViewState extends State<PatientHomeView> {
     });
   }
 
-  List<HomeService> _servicesFromProviders(List<HealthcareProvider> providers) {
-    final byMode = <String, HomeService>{};
-    for (final provider in providers) {
-      for (final serviceKey in provider.servicePrices.keys) {
-        final rawMode = provider.serviceDeliveryModes[serviceKey] ?? '';
-        final mode = rawMode.toLowerCase().replaceAll('_', '').replaceAll('-', '').replaceAll(' ', '');
-        if (mode.isEmpty || byMode.containsKey(mode)) continue;
-        final fallback = PatientMockData.services.firstWhere(
-          (item) {
-            final id = item.id.toLowerCase();
-            if (mode == 'homevisit') return id == 'home_visit';
-            if (mode == 'online') return id == 'online_consultation';
-            if (mode == 'inperson') return id == 'clinic_appointment';
-            return false;
-          },
-          orElse: () => PatientMockData.services.last,
-        );
-        byMode[mode] = HomeService(
-          id: fallback.id,
-          title: provider.serviceNames[serviceKey] ?? fallback.title,
-          description: provider.serviceDescriptions[serviceKey] ?? fallback.description,
-          icon: fallback.icon,
-          providerTypes: fallback.providerTypes,
-        );
-      }
-    }
-    return byMode.values.toList();
-  }
 
   void _openProviders({HomeService? service}) {
     if (service != null && widget.onServiceSelected != null) {

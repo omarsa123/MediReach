@@ -65,8 +65,11 @@ class HealthcareProvider {
     this.serviceNames = const {},
     this.serviceDescriptions = const {},
     this.serviceDeliveryModes = const {},
+    this.serviceOrganizationNames = const {},
+    this.serviceOrganizationTypes = const {},
     this.profilePictureUrl,
     this.experienceYears = 0,
+    this.homeVisitCount = 0,
     this.qualification = '',
     this.schedules = const [],
     this.about = '',
@@ -94,8 +97,11 @@ class HealthcareProvider {
   final Map<String, String> serviceDescriptions;
   /// Backend delivery mode for each provider service (Online/InPerson/HomeVisit).
   final Map<String, String> serviceDeliveryModes;
+  final Map<String, String> serviceOrganizationNames;
+  final Map<String, String> serviceOrganizationTypes;
   final String? profilePictureUrl;
   final int experienceYears;
+  final int homeVisitCount;
   final String qualification;
   final List<ProviderSchedule> schedules;
   final String about;
@@ -104,11 +110,39 @@ class HealthcareProvider {
   final String email;
   final List<ProviderReview> reviews;
 
-  double priceFor(HomeService? service) =>
-      service == null ? price : (servicePrices[service.id] ?? price);
+  double priceFor(HomeService? service) {
+    if (service == null) return price;
+    final exact = servicePrices[service.id];
+    if (exact != null) return exact;
+
+    String normalize(String value) {
+      final normalized = value.toLowerCase()
+          .replaceAll(RegExp(r'[_\-\s]+'), '');
+      if (normalized.contains('home')) return 'homevisit';
+      if (normalized.contains('online')) return 'online';
+      if (normalized.contains('inperson') || normalized.contains('clinic')) {
+        return 'inperson';
+      }
+      return normalized;
+    }
+    final requestedMode = normalize(service.id);
+    final matchingPrices = servicePrices.entries
+        .where((entry) =>
+            normalize(serviceDeliveryModes[entry.key] ?? '') == requestedMode)
+        .map((entry) => entry.value)
+        .toList();
+    if (matchingPrices.isEmpty) return price;
+    return matchingPrices.reduce((a, b) => a < b ? a : b);
+  }
 
   int? providerServiceIdFor(HomeService service) =>
       providerServiceIds[service.id];
+
+  String organizationFor(HomeService service) =>
+      serviceOrganizationNames[service.id] ?? organization;
+
+  String deliveryModeFor(HomeService service) =>
+      serviceDeliveryModes[service.id] ?? service.id;
 }
 
 class PatientAppointment {

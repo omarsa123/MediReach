@@ -19,6 +19,9 @@ class _BookingViewState extends State<BookingView> {
   String _time = '';
   bool _submitting = false;
   String? _bookingError;
+  List<String> _availableTimes = const [];
+  bool _loadingAvailability = false;
+  int _availabilityRequestId = 0;
   final _address = TextEditingController(text: '12 El Tahrir Street, Cairo');
   final _notes = TextEditingController();
   String _normalizedMode(String raw) {
@@ -56,57 +59,89 @@ class _BookingViewState extends State<BookingView> {
     }).toList();
   }
 
-  int get _durationMinutes => widget.provider.serviceDurations[_service.id] ?? 30;
-
-  List<String> get _times {
-    final weekday = const [
-      'Monday', 'Tuesday', 'Wednesday', 'Thursday',
-      'Friday', 'Saturday', 'Sunday',
-    ][_date.weekday - 1];
-    final mode = _serviceMode;
-    final matching = widget.provider.schedules.where((schedule) =>
-        schedule.dayOfWeek.toLowerCase() == weekday.toLowerCase() &&
-        _normalizedMode(schedule.deliveryMode) == mode);
-    final slots = <String>[];
-    for (final schedule in matching) {
-      final start = _parseTime(schedule.startTime);
-      final end = _parseTime(schedule.endTime);
-      if (start == null || end == null) continue;
-      var cursor = start;
-      while (cursor + _durationMinutes <= end) {
-        slots.add(_formatTime(cursor));
-        cursor += _durationMinutes;
+  // Keep the appointment choices grouped in the same order everywhere:
+  // In-Person first, then Online, then Home Visit. The original order is
+  // preserved inside each group so different hospitals remain separate.
+  List<HomeService> get _orderedOfferedServices {
+    final services = _offeredServices;
+    int rank(HomeService service) {
+      final configuredMode = widget.provider.serviceDeliveryModes[service.id] ?? '';
+      final inferredMode = configuredMode.isNotEmpty
+          ? configuredMode
+          : '${service.id} ${service.title}';
+      switch (_normalizedMode(inferredMode)) {
+        case 'inperson':
+          return 0;
+        case 'online':
+          return 1;
+        case 'homevisit':
+          return 2;
+        default:
+          return 3;
       }
     }
-    return slots.toSet().toList()..sort((a, b) => _minutes(a).compareTo(_minutes(b)));
+
+    final indexedServices = services.asMap().entries.toList();
+    indexedServices.sort((a, b) {
+      final byMode = rank(a.value).compareTo(rank(b.value));
+      return byMode != 0 ? byMode : a.key.compareTo(b.key);
+    });
+    return indexedServices.map((entry) => entry.value).toList();
   }
 
-  int? _parseTime(String value) {
-    final parts = value.split(':');
-    if (parts.length < 2) return null;
-    final hour = int.tryParse(parts[0]);
-    final minute = int.tryParse(parts[1]);
-    if (hour == null || minute == null) return null;
-    return hour * 60 + minute;
+  int get _durationMinutes => widget.provider.serviceDurations[_service.id] ?? 30;
+
+  List<String> get _times => _availableTimes;
+
+  String _serviceOrganization(HomeService service) =>
+      widget.provider.serviceOrganizationNames[service.id] ??
+      widget.provider.organization;
+  String _serviceOrganizationType(HomeService service) =>
+    widget.provider.serviceOrganizationTypes[service.id] ?? '';
+
+  Future<void> _loadAvailability() async {
+    final requestId = ++_availabilityRequestId;
+    final serviceId = widget.provider.providerServiceIdFor(_service);
+    if (serviceId == null) {
+      if (!mounted || requestId != _availabilityRequestId) return;
+      setState(() {
+        _availableTimes = const [];
+        _loadingAvailability = false;
+        _time = '';
+      });
+      return;
+    }
+
+    setState(() {
+      _loadingAvailability = true;
+      _availableTimes = const [];
+      _time = '';
+      _bookingError = null;
+    });
+
+    try {
+      final times = await context.read<PatientCubit>().getProviderAvailability(
+            provider: widget.provider,
+            service: _service,
+            date: _date,
+          );
+      if (!mounted || requestId != _availabilityRequestId) return;
+      setState(() {
+        _availableTimes = times;
+        _time = times.isEmpty ? '' : times.first;
+        _loadingAvailability = false;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _availabilityRequestId) return;
+      setState(() {
+        _availableTimes = const [];
+        _time = '';
+        _loadingAvailability = false;
+        _bookingError = 'Unable to load available times. Please try again.';
+      });
+    }
   }
 
-  int _minutes(String value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2}) (AM|PM)$').firstMatch(value);
-    if (match == null) return 0;
-    var hour = int.parse(match.group(1)!);
-    final minute = int.parse(match.group(2)!);
-    if (match.group(3) == 'PM' && hour != 12) hour += 12;
-    if (match.group(3) == 'AM' && hour == 12) hour = 0;
-    return hour * 60 + minute;
-  }
-
-  String _formatTime(int minutes) {
-    final hour24 = minutes ~/ 60;
-    final minute = minutes % 60;
-    final suffix = hour24 >= 12 ? 'PM' : 'AM';
-    final hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
-    return '$hour12:${minute.toString().padLeft(2, '0')} $suffix';
-  }
   bool get _needsAddress => _serviceMode == 'homevisit';
   bool get _isClinic => _serviceMode == 'inperson';
   bool get _isOnline => _serviceMode == 'online';
@@ -123,7 +158,7 @@ class _BookingViewState extends State<BookingView> {
               _normalizedMode(widget.provider.serviceDeliveryModes[service.id] ?? '') == requestedMode),
       orElse: () => offered.isNotEmpty ? offered.first : PatientMockData.services.first,
     );
-    _time = _times.isEmpty ? '' : _times.first;
+    _loadAvailability();
   }
   @override void dispose() { _address.dispose(); _notes.dispose(); super.dispose(); }
 
@@ -131,7 +166,7 @@ class _BookingViewState extends State<BookingView> {
     final price = widget.provider.priceFor(_service);
     final canBook = _offeredServices.isNotEmpty &&
         widget.provider.providerServiceIdFor(_service) != null &&
-        _times.isNotEmpty && !_submitting;
+        _times.isNotEmpty && !_loadingAvailability && !_submitting;
     return Scaffold(
       backgroundColor: PatientUiTheme.background,
       appBar: AppBar(title: const Text('Book Appointment', style: TextStyle(fontWeight: FontWeight.w700))),
@@ -155,6 +190,78 @@ class _BookingViewState extends State<BookingView> {
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 10, 20, 24), children: [
         _ProviderSummary(provider: widget.provider),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(color: PatientUiTheme.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Selected Service',
+                style: TextStyle(
+                  color: PatientUiTheme.muted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                _service.title,
+                style: const TextStyle(
+                  color: PatientUiTheme.text,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+              if (_serviceMode == 'inperson' &&
+                  _serviceOrganization(_service).trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(Icons.local_hospital_outlined,
+                        size: 14, color: PatientUiTheme.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _serviceOrganization(_service),
+                        style: const TextStyle(
+                          color: PatientUiTheme.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const Divider(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Service Price',
+                    style: TextStyle(
+                      color: PatientUiTheme.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  Text(
+                    'EGP ${price.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                      color: PatientUiTheme.primary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 22),
         const _Title('Appointment Type'),
         const SizedBox(height: 9),
@@ -162,9 +269,25 @@ class _BookingViewState extends State<BookingView> {
           key: ValueKey(_service.id),
           initialSelection: _service,
           expandedInsets: EdgeInsets.zero,
-          menuHeight: 280,
+          menuHeight: 320,
           requestFocusOnTap: false,
-          textStyle: const TextStyle(color: PatientUiTheme.text, fontSize: 14),
+          menuStyle: MenuStyle(
+            backgroundColor: const WidgetStatePropertyAll(Colors.white),
+            surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+            elevation: const WidgetStatePropertyAll(8),
+            padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: PatientUiTheme.border),
+              ),
+            ),
+          ),
+          textStyle: const TextStyle(
+            color: PatientUiTheme.text,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
           inputDecorationTheme: InputDecorationTheme(
             filled: true,
             fillColor: Colors.white,
@@ -178,18 +301,88 @@ class _BookingViewState extends State<BookingView> {
               borderSide: const BorderSide(color: PatientUiTheme.primary, width: 1.4),
             ),
           ),
-          dropdownMenuEntries: _offeredServices.map((service) => DropdownMenuEntry<HomeService>(
-            value: service,
-            label: service.title,
-            leadingIcon: Icon(service.icon, size: 19, color: PatientUiTheme.primary),
-          )).toList(),
+          dropdownMenuEntries: _orderedOfferedServices.map((service) {
+            final mode = _normalizedMode(
+              widget.provider.serviceDeliveryModes[service.id] ?? '',
+            );
+            final organization = widget.provider.serviceOrganizationNames[service.id] ?? '';
+            final servicePrice = widget.provider.priceFor(service);
+            return DropdownMenuEntry<HomeService>(
+              value: service,
+              // Keep the selected field compact; the expanded menu uses the
+              // richer two/three-line layout below.
+              label: service.title,
+              style: ButtonStyle(
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                ),
+                shape: WidgetStatePropertyAll(
+                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                ),
+              ),
+              labelWidget: SizedBox(
+                width: 225,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      service.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: PatientUiTheme.text,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (mode == 'inperson' && organization.trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          const Icon(Icons.local_hospital_outlined,
+                              size: 12, color: PatientUiTheme.muted),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              organization,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: PatientUiTheme.muted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Text(
+                      'EGP ${servicePrice.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        color: PatientUiTheme.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                ),
+              ),
+              trailingIcon: const Icon(Icons.expand_more_rounded),
+              leadingIcon: Icon(service.icon, size: 19, color: PatientUiTheme.primary),
+            );
+          }).toList(),
           onSelected: (service) {
             if (service == null) return;
             setState(() {
               _service = service;
-              _time = _times.isEmpty ? '' : _times.first;
               _bookingError = null;
             });
+            _loadAvailability();
           },
         ),
         const SizedBox(height: 8),
@@ -212,7 +405,13 @@ class _BookingViewState extends State<BookingView> {
             final date = DateTime.now().add(Duration(days: i + 1));
             final selected = date.day == _date.day && date.month == _date.month;
             return InkWell(
-              onTap: () => setState(() { _date = date; _time = _times.isEmpty ? '' : _times.first; _bookingError = null; }),
+              onTap: () {
+                setState(() {
+                  _date = date;
+                  _bookingError = null;
+                });
+                _loadAvailability();
+              },
               borderRadius: BorderRadius.circular(13),
               child: Container(width: 62, padding: const EdgeInsets.symmetric(vertical: 10), decoration: BoxDecoration(color: selected ? PatientUiTheme.primary : Colors.white, borderRadius: BorderRadius.circular(13), border: Border.all(color: selected ? PatientUiTheme.primary : PatientUiTheme.border)),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -228,12 +427,36 @@ class _BookingViewState extends State<BookingView> {
         const SizedBox(height: 20),
         const _Title('Available Time Slots'),
         const SizedBox(height: 10),
-        if (_times.isEmpty)
+        if (_loadingAvailability)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 18),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_times.isEmpty)
           Container(
             padding: const EdgeInsets.all(13),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: PatientUiTheme.border)),
-            child: const Text('No working hours are configured for this service on the selected day. Please choose another date.',
-                style: TextStyle(color: PatientUiTheme.muted, fontSize: 11, height: 1.4)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _bookingError ?? 'No available time slots for this service on the selected day. Please choose another date.',
+                  style: const TextStyle(
+                    color: PatientUiTheme.muted,
+                    fontSize: 11,
+                    height: 1.4,
+                  ),
+                ),
+                if (_bookingError != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _loadAvailability,
+                      child: const Text('Retry'),
+                    ),
+                  ),
+              ],
+            ),
           )
         else
           SizedBox(
@@ -269,11 +492,48 @@ class _BookingViewState extends State<BookingView> {
           const SizedBox(height: 10),
           Text(_bookingError!, style: const TextStyle(color: Colors.red, fontSize: 11)),
         ],
-        if (_isClinic) ...[
+        if (_serviceOrganization(_service).trim().isNotEmpty) ...[
           const SizedBox(height: 20),
-          const _Title('Clinic Location'),
+          _Title(_isClinic ? 'Organization Location' : 'Service Organization'),
           const SizedBox(height: 7),
-          Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(13), border: Border.all(color: PatientUiTheme.border)), child: Row(children: [const Icon(Icons.location_on_outlined, color: PatientUiTheme.primary), const SizedBox(width: 9), Expanded(child: Text(widget.provider.organization, style: const TextStyle(color: PatientUiTheme.text, fontWeight: FontWeight.w600)))])),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: PatientUiTheme.border),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.business_outlined, color: PatientUiTheme.primary),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _serviceOrganization(_service),
+                        style: const TextStyle(
+                          color: PatientUiTheme.text,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (_serviceOrganizationType(_service).isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          _serviceOrganizationType(_service),
+                          style: const TextStyle(
+                            color: PatientUiTheme.muted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
         if (_needsAddress) ...[
           const SizedBox(height: 20),
@@ -337,6 +597,7 @@ class _BookingViewState extends State<BookingView> {
         _submitting = false;
         _bookingError = message;
       });
+      _loadAvailability();
       PatientSnackBar.show(
         context,
         message: message,

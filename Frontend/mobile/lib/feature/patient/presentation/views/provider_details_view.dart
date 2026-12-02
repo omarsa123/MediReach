@@ -60,7 +60,7 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
 
   List<HomeService> get _offeredServices {
     if (_loadedProvider == null) return const [];
-    return _currentProvider.servicePrices.keys.map((id) {
+    final services = _currentProvider.servicePrices.keys.map((id) {
       final mode = _currentProvider.serviceDeliveryModes[id] ?? '';
       return HomeService(
         id: id,
@@ -70,6 +70,25 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
         providerTypes: ProviderType.values,
       );
     }).toList();
+
+    // Keep all in-person offers together, followed by Online, then Home Visit.
+    int order(HomeService service) {
+      switch (_normalizedMode(
+        _currentProvider.serviceDeliveryModes[service.id] ?? '',
+      )) {
+        case 'inperson':
+          return 0;
+        case 'online':
+          return 1;
+        case 'homevisit':
+          return 2;
+        default:
+          return 3;
+      }
+    }
+
+    services.sort((a, b) => order(a).compareTo(order(b)));
+    return services;
   }
 
   String _normalizedMode(String value) {
@@ -111,9 +130,9 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
     return Scaffold(
       backgroundColor: PatientUiTheme.background,
       appBar: AppBar(
-        title: const Text(
-          'Provider Details',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        title: Text(
+          _pageTitle(provider.type),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -167,7 +186,7 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
         padding: const EdgeInsets.all(20),
         children: [
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(20),
@@ -176,75 +195,76 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
             child: Column(
               children: [
                 PatientNetworkAvatar(
-                  radius: 43,
+                  radius: 37,
                   imageUrl: provider.profilePictureUrl,
                   backgroundColor: PatientUiTheme.softPrimary,
-                  iconSize: 42,
+                  iconSize: 36,
                   iconColor: PatientUiTheme.primaryDark,
                 ),
-                const SizedBox(height: 13),
+                const SizedBox(height: 10),
                 Text(
                   provider.name,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 19,
+                    fontSize: 18,
                     fontWeight: FontWeight.w800,
                     color: PatientUiTheme.text,
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
-                  '${provider.specialty} · ${_type(provider.type)}',
+                  _providerRoleLabel(provider),
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     color: PatientUiTheme.muted,
                     fontSize: 12,
                   ),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.star_rounded,
-                            color: Color(0xFFF2A93B), size: 18),
-                        const SizedBox(width: 4),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.sizeOf(context).width - 150,
-                          ),
-                          child: Text(
-                            provider.reviewCount > 0
-                                ? '${provider.rating.toStringAsFixed(1)} (${provider.reviewCount} reviews)'
-                                : 'This provider has not been rated yet.',
-                            textAlign: TextAlign.center,
-                            softWrap: true,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: PatientUiTheme.text,
-                            ),
-                          ),
+                if (provider.isVerified) ...[
+                  const SizedBox(height: 6),
+                  const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.verified_user_rounded,
+                          color: PatientUiTheme.primary, size: 15),
+                      SizedBox(width: 5),
+                      Text(
+                        'Verified',
+                        style: TextStyle(
+                          color: PatientUiTheme.muted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
                         ),
-                      ],
-                    ),
-                    if (provider.isVerified)
-                      const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.verified_rounded,
-                              color: PatientUiTheme.primary, size: 17),
-                          SizedBox(width: 3),
-                          Text('Verified', style: TextStyle(
-                            color: PatientUiTheme.primary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          )),
-                        ],
                       ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StatCard(
+                        value: provider.experienceYears > 0
+                            ? '${provider.experienceYears} yrs' : '—',
+                        label: 'Experience',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _StatCard(
+                        value: provider.homeVisitCount > 0
+                            ? provider.homeVisitCount.toString() : '—',
+                        label: 'Home visits',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _StatCard(
+                        value: provider.reviewCount > 0
+                            ? provider.rating.toStringAsFixed(1) : '—',
+                        label: 'Rating',
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -259,7 +279,6 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
           const SizedBox(height: 20),
           const _SectionTitle('Professional Information'),
           const SizedBox(height: 10),
-          if (provider.organization.trim().isNotEmpty) _InfoTile(icon: Icons.local_hospital_outlined, title: 'Organization', value: provider.organization),
           if (provider.address.trim().isNotEmpty) _InfoTile(icon: Icons.location_on_outlined, title: 'Address', value: provider.address),
           if (provider.phone.trim().isNotEmpty) _InfoTile(icon: Icons.phone_outlined, title: 'Phone', value: provider.phone),
           if (provider.email.trim().isNotEmpty) _InfoTile(icon: Icons.email_outlined, title: 'Email', value: provider.email),
@@ -276,81 +295,121 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
               value: provider.qualification,
             ),
           const SizedBox(height: 18),
-          const _SectionTitle('Available Services'),
-          const SizedBox(height: 5),
-          const Text(
-            'Services and prices provided by this healthcare provider.',
-            style: TextStyle(color: PatientUiTheme.muted, fontSize: 11),
+          Row(
+            children: [
+              const Expanded(child: _SectionTitle('Available Services')),
+              if (offered.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: PatientUiTheme.softPrimary,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${offered.length} ${offered.length == 1 ? 'service' : 'services'}',
+                    style: const TextStyle(
+                      color: PatientUiTheme.primary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (offered.isEmpty)
             const Text(
               'No services are currently available.',
-              style: TextStyle(color: PatientUiTheme.muted),
+              style: TextStyle(color: PatientUiTheme.muted, fontSize: 12),
             )
           else
-            ...offered.map((service) {
-              final price = provider.priceFor(service);
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(color: PatientUiTheme.border),
-                        color: Colors.white,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: PatientUiTheme.softPrimary,
-                              borderRadius: BorderRadius.circular(12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(color: PatientUiTheme.border),
+              ),
+              child: Column(
+                children: [
+                  for (var index = 0; index < offered.length; index++) ...[
+                    Builder(builder: (context) {
+                      final service = offered[index];
+                      final price = provider.priceFor(service);
+                      final mode = _normalizedMode(
+                        provider.serviceDeliveryModes[service.id] ?? '',
+                      );
+                      final organization =
+                          provider.serviceOrganizationNames[service.id] ?? '';
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: PatientUiTheme.softPrimary,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                service.icon,
+                                color: PatientUiTheme.primary,
+                                size: 18,
+                              ),
                             ),
-                            child: Icon(service.icon,
-                                color: PatientUiTheme.primary),
-                          ),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  service.title,
-                                  softWrap: true,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: PatientUiTheme.text,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    service.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: PatientUiTheme.text,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  service.description,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: PatientUiTheme.muted,
-                                  ),
-                                ),
-                                const SizedBox(height: 5),
-                                Text(
-                                  'EGP ${price.toStringAsFixed(0)}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: PatientUiTheme.primary,
-                                  ),
-                                ),
-                              ],
+                                  if (mode == 'inperson' &&
+                                      organization.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      organization,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: PatientUiTheme.muted,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                );
-            }),
+                            const SizedBox(width: 8),
+                            Text(
+                              'EGP ${price.toStringAsFixed(0)}',
+                              maxLines: 1,
+                              style: const TextStyle(
+                                color: PatientUiTheme.primary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    if (index != offered.length - 1)
+                      Divider(height: 1, thickness: 1, color: PatientUiTheme.border),
+                  ],
+                ],
+              ),
+            ),
           const SizedBox(height: 12),
           const _SectionTitle('Patient Reviews'),
           const SizedBox(height: 10),
@@ -371,12 +430,13 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
     );
   }
 
-  String _type(ProviderType type) {
-    switch (type) {
+  String _providerRoleLabel(HealthcareProvider provider) {
+    switch (provider.type) {
       case ProviderType.doctor:
-        return 'Doctor';
+        return provider.specialty.trim().isNotEmpty
+            ? 'Doctor · ${provider.specialty}' : 'Doctor';
       case ProviderType.nurse:
-        return 'Nurse';
+        return 'Registered Nurse';
       case ProviderType.physiotherapist:
         return 'Physiotherapist';
       case ProviderType.labTechnician:
@@ -385,6 +445,64 @@ class _ProviderDetailsViewState extends State<ProviderDetailsView> {
         return 'Healthcare Provider';
     }
   }
+
+  String _pageTitle(ProviderType type) {
+    switch (type) {
+      case ProviderType.doctor:
+        return 'Doctor Profile';
+      case ProviderType.nurse:
+        return 'Nurse Profile';
+      case ProviderType.physiotherapist:
+        return 'Physiotherapist Profile';
+      case ProviderType.labTechnician:
+        return 'Lab Technician Profile';
+      case ProviderType.all:
+        return 'Healthcare Provider Profile';
+    }
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minHeight: 55),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
+        decoration: BoxDecoration(
+          color: PatientUiTheme.background,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: PatientUiTheme.text,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: PatientUiTheme.muted,
+                fontSize: 9,
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _SectionTitle extends StatelessWidget {

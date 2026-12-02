@@ -10,12 +10,16 @@ class ProviderFilterResult {
     required this.minPrice,
     required this.maxPrice,
     required this.minRating,
+    required this.availableDate,
+    required this.availableTime,
   });
 
   final Set<String> specialties;
   final double minPrice;
   final double maxPrice;
   final double minRating;
+  final DateTime? availableDate;
+  final TimeOfDay? availableTime;
 }
 
 class ProviderFiltersBottomSheet extends StatefulWidget {
@@ -28,6 +32,8 @@ class ProviderFiltersBottomSheet extends StatefulWidget {
     required this.initialMinRating,
     required this.priceCeiling,
     this.ratingFilterAvailable = true,
+    this.initialAvailableDate,
+    this.initialAvailableTime,
   });
 
   final Set<String> initialSpecialties;
@@ -37,6 +43,8 @@ class ProviderFiltersBottomSheet extends StatefulWidget {
   final double initialMinRating;
   final double priceCeiling;
   final bool ratingFilterAvailable;
+  final DateTime? initialAvailableDate;
+  final TimeOfDay? initialAvailableTime;
 
   static Future<ProviderFilterResult?> show(
     BuildContext context, {
@@ -47,6 +55,8 @@ class ProviderFiltersBottomSheet extends StatefulWidget {
     required double initialMinRating,
     required double priceCeiling,
     bool ratingFilterAvailable = true,
+    DateTime? initialAvailableDate,
+    TimeOfDay? initialAvailableTime,
   }) => showModalBottomSheet<ProviderFilterResult>(
         context: context,
         isScrollControlled: true,
@@ -59,6 +69,8 @@ class ProviderFiltersBottomSheet extends StatefulWidget {
           initialMinRating: initialMinRating,
           priceCeiling: priceCeiling,
           ratingFilterAvailable: ratingFilterAvailable,
+          initialAvailableDate: initialAvailableDate,
+          initialAvailableTime: initialAvailableTime,
         ),
       );
 
@@ -73,6 +85,8 @@ class _ProviderFiltersBottomSheetState
   late TextEditingController _minController;
   late TextEditingController _maxController;
   late double _rating;
+  DateTime? _availableDate;
+  TimeOfDay? _availableTime;
 
   double get _ceiling => widget.priceCeiling <= 0 ? 1000 : widget.priceCeiling;
 
@@ -81,6 +95,8 @@ class _ProviderFiltersBottomSheetState
     super.initState();
     _specialties = {...widget.initialSpecialties};
     _rating = widget.initialMinRating;
+    _availableDate = widget.initialAvailableDate;
+    _availableTime = widget.initialAvailableTime;
     _minController = TextEditingController(
       text: widget.initialMinPrice.round().toString(),
     );
@@ -99,6 +115,8 @@ class _ProviderFiltersBottomSheetState
   void _reset() => setState(() {
         _specialties.clear();
         _rating = 0;
+        _availableDate = null;
+        _availableTime = null;
         _minController.text = '0';
         _maxController.text = _ceiling.round().toString();
       });
@@ -117,6 +135,8 @@ class _ProviderFiltersBottomSheetState
         minPrice: min,
         maxPrice: max,
         minRating: _rating,
+        availableDate: _availableDate,
+        availableTime: _availableTime,
       ),
     );
   }
@@ -201,35 +221,38 @@ class _ProviderFiltersBottomSheetState
                           style: TextStyle(color: PatientUiTheme.muted))
                     else
                       Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                        spacing: 9,
+                        runSpacing: 9,
                         children: specialties.map((item) {
                           final selected = _specialties.contains(item);
-                          return Material(
-                            color: selected ? PatientUiTheme.softPrimary : Colors.white,
-                            borderRadius: BorderRadius.circular(12),
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 170),
+                            decoration: BoxDecoration(
+                              color: selected ? PatientUiTheme.primary : Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: selected ? PatientUiTheme.primary : PatientUiTheme.border,
+                              ),
+                              boxShadow: selected ? [BoxShadow(
+                                color: PatientUiTheme.primary.withOpacity(.16),
+                                blurRadius: 9, offset: const Offset(0, 3),
+                              )] : const [],
+                            ),
                             child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(24),
                               onTap: () => setState(() {
                                 if (selected) { _specialties.remove(item); }
                                 else { _specialties.add(item); }
                               }),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(color: selected
-                                      ? PatientUiTheme.primary.withOpacity(.45)
-                                      : PatientUiTheme.border),
-                                ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  if (selected) ...[
-                                    const Icon(Icons.check_circle_rounded, size: 14, color: PatientUiTheme.primary),
-                                    const SizedBox(width: 6),
-                                  ],
+                                  Icon(selected ? Icons.check_circle_rounded : Icons.medical_services_outlined,
+                                    size: 15, color: selected ? Colors.white : PatientUiTheme.primary),
+                                  const SizedBox(width: 7),
                                   Text(item, style: TextStyle(
-                                    color: selected ? PatientUiTheme.primaryDark : PatientUiTheme.text,
-                                    fontSize: 11, fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                    color: selected ? Colors.white : PatientUiTheme.text,
+                                    fontSize: 12, fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                                   )),
                                 ]),
                               ),
@@ -237,6 +260,44 @@ class _ProviderFiltersBottomSheetState
                           );
                         }).toList(),
                       ),
+                    const SizedBox(height: 24),
+                    _sectionTitle('Available date & time', 'Show providers available around your preferred visit time'),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      Expanded(child: _selectionTile(
+                        icon: Icons.calendar_month_rounded,
+                        title: _availableDate == null ? 'Choose date' :
+                          '${_availableDate!.day}/${_availableDate!.month}/${_availableDate!.year}',
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _availableDate ?? DateTime.now(),
+                            firstDate: DateTime.now(),
+                            lastDate: DateTime.now().add(const Duration(days: 365)),
+                          );
+                          if (picked != null) setState(() => _availableDate = picked);
+                        },
+                      )),
+                      const SizedBox(width: 10),
+                      Expanded(child: _selectionTile(
+                        icon: Icons.access_time_rounded,
+                        title: _availableTime == null ? 'Choose time' : _availableTime!.format(context),
+                        onTap: () async {
+                          final picked = await showTimePicker(
+                            context: context,
+                            initialTime: _availableTime ?? TimeOfDay.now(),
+                          );
+                          if (picked != null) setState(() => _availableTime = picked);
+                        },
+                      )),
+                    ]),
+                    if (_availableDate != null || _availableTime != null)
+                      Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                        onPressed: () => setState(() { _availableDate = null; _availableTime = null; }),
+                        icon: const Icon(Icons.close_rounded, size: 14),
+                        label: const Text('Clear availability'),
+                      )),
+                    const SizedBox(height: 24),
                     const SizedBox(height: 24),
                     _sectionTitle('Price range', 'Set your preferred consultation fee'),
                     const SizedBox(height: 12),
@@ -317,6 +378,27 @@ class _ProviderFiltersBottomSheetState
       ),
     );
   }
+
+  Widget _selectionTile({required IconData icon, required String title, required VoidCallback onTap}) =>
+      InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: PatientUiTheme.border),
+          ),
+          child: Row(children: [
+            Icon(icon, color: PatientUiTheme.primary, size: 18),
+            const SizedBox(width: 8),
+            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: PatientUiTheme.text, fontSize: 11, fontWeight: FontWeight.w700))),
+            const Icon(Icons.keyboard_arrow_down_rounded, color: PatientUiTheme.muted, size: 18),
+          ]),
+        ),
+      );
 
   Widget _priceField(String label, TextEditingController controller) =>
       Column(
