@@ -11,8 +11,8 @@ export class MedicalModel {
          pa."providerId",
          pa."organizerId"
        FROM public."Appointment" a
-       JOIN public."ProviderService" ps ps."providerServiceId" = a."providerServiceId"
-       JOIN public."ProviderAssignment" pa pa."assignmentId" = ps."assignmentId"
+       JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
+       JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
        WHERE a."appointmentId" = $1`,
       [appointmentId],
     );
@@ -53,26 +53,39 @@ export class MedicalModel {
     if (role === "admin") return true;
     if (role === "patient" && userId === patientId) return true;
 
+    // الطبيب المعين: يشترط وجود موعد نشط (Confirmed, InProgress)
+    // أو موعد مكتمل حديثاً (خلال آخر 7 أيام مثلاً للمتابعة)
     if (role === "provider") {
       const res = await pool.query(
         `SELECT 1
          FROM public."Appointment" a
          JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
          JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
-         WHERE a."patientId" = $1 AND pa."providerId" = $2
+         WHERE a."patientId" = $1 
+           AND pa."providerId" = $2
+           AND (
+             a."status" IN ('Confirmed', 'InProgress') 
+             OR (a."status" = 'Completed' AND a."appointmentDate" >= CURRENT_DATE - INTERVAL '7 days')
+           )
          LIMIT 1`,
         [patientId, userId],
       );
       return res.rows.length > 0;
     }
 
+    // المؤسسة المالكة: نفس الشروط لضمان عدم وصول المؤسسة لملفات المرضى بلا موعد ساري أو حديث
     if (role === "organization") {
       const res = await pool.query(
         `SELECT 1
          FROM public."Appointment" a
          JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
          JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
-         WHERE a."patientId" = $1 AND pa."organizerId" = $2
+         WHERE a."patientId" = $1 
+           AND pa."organizerId" = $2
+           AND (
+             a."status" IN ('Confirmed', 'InProgress') 
+             OR (a."status" = 'Completed' AND a."appointmentDate" >= CURRENT_DATE - INTERVAL '7 days')
+           )
          LIMIT 1`,
         [patientId, userId],
       );

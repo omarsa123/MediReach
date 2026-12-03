@@ -1,0 +1,148 @@
+@baseUrl = http://localhost:5050/api/v1
+
+# ------------------------------------------------------------
+# CONFIGURATION
+# ------------------------------------------------------------
+
+@patientEmail = felobateerwael@gmail.com
+@patientPassword = felo1234
+
+@doctorEmail = test.doctor@medreach.test
+@doctorPassword = MedReach_Test_2026!
+
+@providerServiceId = 137
+@appointmentDate = 2026-12-03
+@startTime = 19:00
+@appointmentId = 13
+
+# ------------------------------------------------------------
+# 1. LOGIN PATIENT
+# ------------------------------------------------------------
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{patientEmail}}",
+  "password": "{{patientPassword}}"
+}
+
+###
+
+# ------------------------------------------------------------
+# 2. LOGIN DOCTOR
+# ------------------------------------------------------------
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{doctorEmail}}",
+  "password": "{{doctorPassword}}"
+}
+
+###
+
+# ------------------------------------------------------------
+# 3. CREATE APPOINTMENT AS PATIENT
+# ------------------------------------------------------------
+POST {{baseUrl}}/appointments
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJkZGUwZTA0Ny1hOGFkLTQ4ZmQtODIxMS01NjBmYzRhNWYxYzEiLCJlbWFpbCI6ImZlbG9iYXRlZXJ3YWVsQGdtYWlsLmNvbSIsImlhdCI6MTc5NjMyOTQ1NCwiZXhwIjoxNzk2MzMzMDU0fQ.DxtciFcKIBy9JFP1d9xVYw0tpU2SxpJmj-Xh7d5-ufE
+Content-Type: application/json
+
+{
+  "providerServiceId": {{providerServiceId}},
+  "appointmentDate": "{{appointmentDate}}",
+  "startTime": "{{startTime}}",
+  "visitNotes": "MediReach lifecycle test"
+}
+
+###
+
+# ------------------------------------------------------------
+# 4. PATIENT CHECKS HIS APPOINTMENTS
+# ------------------------------------------------------------
+GET {{baseUrl}}/appointments/my
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJkZGUwZTA0Ny1hOGFkLTQ4ZmQtODIxMS01NjBmYzRhNWYxYzEiLCJlbWFpbCI6ImZlbG9iYXRlZXJ3YWVsQGdtYWlsLmNvbSIsImlhdCI6MTc5NjMyOTQ1NCwiZXhwIjoxNzk2MzMzMDU0fQ.DxtciFcKIBy9JFP1d9xVYw0tpU2SxpJmj-Xh7d5-ufE
+
+###
+
+# ------------------------------------------------------------
+# 5. DOCTOR CHECKS HIS APPOINTMENTS
+# ------------------------------------------------------------
+GET {{baseUrl}}/providers/appointments
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJiMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InRlc3QuZG9jdG9yQG1lZHJlYWNoLnRlc3QiLCJpYXQiOjE3OTYzMjk3MDgsImV4cCI6MTc5NjMzMzMwOH0.XPQ2AHHvYaTlWmE8oL3m8nm_3HgybnBqAKaQQlpMT2c
+
+###
+
+# ------------------------------------------------------------
+# 7. APPOINTMENT DETAILS
+# ------------------------------------------------------------
+GET {{baseUrl}}/appointments/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJkZGUwZTA0Ny1hOGFkLTQ4ZmQtODIxMS01NjBmYzRhNWYxYzEiLCJlbWFpbCI6ImZlbG9iYXRlZXJ3YWVsQGdtYWlsLmNvbSIsImlhdCI6MTc5NjMzMDY5MSwiZXhwIjoxNzk2MzM0MjkxfQ.IqOsKd_iHm5UHS37oTnFwqIrgPEabXKE7OcCaAJz3uQ
+###
+
+# ------------------------------------------------------------
+# 8. PATIENT GIVES RECORDING CONSENT
+# ------------------------------------------------------------
+POST {{baseUrl}}/video/consent/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJkZGUwZTA0Ny1hOGFkLTQ4ZmQtODIxMS01NjBmYzRhNWYxYzEiLCJlbWFpbCI6ImZlbG9iYXRlZXJ3YWVsQGdtYWlsLmNvbSIsImlhdCI6MTc5NjMzMDY5MSwiZXhwIjoxNzk2MzM0MjkxfQ.IqOsKd_iHm5UHS37oTnFwqIrgPEabXKE7OcCaAJz3uQ
+Content-Type: application/json
+
+{
+  "consent": true
+}
+
+###
+
+# ------------------------------------------------------------
+# 9. DOCTOR GIVES RECORDING CONSENT
+# ------------------------------------------------------------
+POST {{baseUrl}}/video/consent/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJiMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InRlc3QuZG9jdG9yQG1lZHJlYWNoLnRlc3QiLCJpYXQiOjE3OTYzMzIwMjIsImV4cCI6MTc5NjMzNTYyMn0.NjGgCnDRmJqijLxWhdrELu03uizQrLovAEoXzEDP1ns
+Content-Type: application/json
+
+{
+  "consent": true
+}
+
+###
+
+# ------------------------------------------------------------
+# 10. PATIENT GETS LIVEKIT ROOM TOKEN
+# ------------------------------------------------------------
+GET {{baseUrl}}/video/token/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJkZGUwZTA0Ny1hOGFkLTQ4ZmQtODIxMS01NjBmYzRhNWYxYzEiLCJlbWFpbCI6ImZlbG9iYXRlZXJ3YWVsQGdtYWlsLmNvbSIsImlhdCI6MTc5NjMzMjE1MSwiZXhwIjoxNzk2MzM1NzUxfQ.o9AVWd6VIEkamyN9nOdk4HNm61afr_j5RplDRQxJzZI
+###
+
+# ------------------------------------------------------------
+# 11. DOCTOR GETS LIVEKIT ROOM TOKEN
+# ------------------------------------------------------------
+GET {{baseUrl}}/video/token/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJiMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InRlc3QuZG9jdG9yQG1lZHJlYWNoLnRlc3QiLCJpYXQiOjE3OTYzMzIwMjIsImV4cCI6MTc5NjMzNTYyMn0.NjGgCnDRmJqijLxWhdrELu03uizQrLovAEoXzEDP1ns
+###
+
+# ------------------------------------------------------------
+# 12. CHECK VIDEO SESSION STATUS
+# ------------------------------------------------------------
+GET {{baseUrl}}/video/status/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJkZGUwZTA0Ny1hOGFkLTQ4ZmQtODIxMS01NjBmYzRhNWYxYzEiLCJlbWFpbCI6ImZlbG9iYXRlZXJ3YWVsQGdtYWlsLmNvbSIsImlhdCI6MTc5NjMyNzU3MSwiZXhwIjoxNzk2MzMxMTcxfQ.DaVdgdvSepJcJcwlwHyk27dUTRIKkw0b_gDeyBNzmi8
+
+###
+
+# ------------------------------------------------------------
+# 13. START VIDEO RECORDING
+# ------------------------------------------------------------
+POST {{baseUrl}}/video/start/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJiMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InRlc3QuZG9jdG9yQG1lZHJlYWNoLnRlc3QiLCJpYXQiOjE3OTYzMzIwMjIsImV4cCI6MTc5NjMzNTYyMn0.NjGgCnDRmJqijLxWhdrELu03uizQrLovAEoXzEDP1ns
+Content-Type: application/json
+
+{}
+
+###
+
+# ------------------------------------------------------------
+# 14. CHECK FINAL VIDEO STATUS
+# ------------------------------------------------------------
+GET {{baseUrl}}/video/status/13
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJiMTAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJlbWFpbCI6InRlc3QuZG9jdG9yQG1lZHJlYWNoLnRlc3QiLCJpYXQiOjE3OTYzMzAxMzgsImV4cCI6MTc5NjMzMzczOH0.WoeWKM-a0fklEzdH0Jf3YqAE1DyD4C86SCaKHeDSPXk
+
+###

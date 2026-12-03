@@ -89,15 +89,16 @@ export class UserModel {
           data.phone,
           data.address ?? null,
           initialStatus,
-          profilePictureUrl,
+          profilePictureUrl, // <-- تم التعديل هنا لاستخدام الرابط الجديد بعد الرفع
         ],
       );
 
       const user = insertUser.rows[0];
 
+      // إنشاء الصف في الجدول الفرعي حسب الـ Role
       await this.createRoleRow(client, userId, {
         ...data,
-        profilePictureUrl,
+        profilePictureUrl, // تمرير الرابط للجدول الفرعي أيضاً لو محتاجه
       });
 
       await client.query("COMMIT");
@@ -264,16 +265,6 @@ export class UserModel {
     );
 
     if (result.rows.length === 0) return null;
-
-    if (data.profilePictureUrl !== undefined) {
-      await pool.query(
-        `UPDATE public."Provider"
-         SET "profilePictureUrl" = $1
-         WHERE "userId" = $2`,
-        [data.profilePictureUrl, userId],
-      );
-    }
-
     return this.findById(userId);
   }
 
@@ -291,10 +282,26 @@ export class UserModel {
 
   static async isEmailTaken(email: string): Promise<boolean> {
     const res = await pool.query(
-      `SELECT 1 FROM public."User" WHERE "email" = $1 LIMIT 1`,
-      [email],
+      `SELECT 1
+       FROM public."User"
+       WHERE LOWER(TRIM("email")) = $1
+       LIMIT 1`,
+      [email.trim().toLowerCase()],
     );
     return res.rows.length > 0;
+  }
+
+  static async findByEmail(email: string) {
+    const result = await pool.query(
+      `SELECT
+         "userId", "name", "username", "email", "phone", "passwordHash",
+         "address", "profilePictureUrl", "createdAt", "status"
+       FROM public."User"
+       WHERE LOWER(TRIM("email")) = $1`,
+      [email.trim().toLowerCase()],
+    );
+    if (result.rows.length === 0) return null;
+    return result.rows[0];
   }
 
   static async isPhoneTaken(
@@ -307,19 +314,6 @@ export class UserModel {
     const params = excludeUserId ? [phone, excludeUserId] : [phone];
     const res = await pool.query(query, params);
     return res.rows.length > 0;
-  }
-
-  static async findByEmail(email: string) {
-    const result = await pool.query(
-      `SELECT
-         "userId", "name", "username", "email", "phone", "passwordHash",
-         "address", "profilePictureUrl", "createdAt", "status"
-       FROM public."User"
-       WHERE "email" = $1`,
-      [email],
-    );
-    if (result.rows.length === 0) return null;
-    return result.rows[0];
   }
 
   static async updatePasswordHash(

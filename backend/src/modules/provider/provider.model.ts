@@ -1,5 +1,5 @@
 import { pool } from "../../config/dbconfig.js";
-import { transitionAppointmentStatus } from "../appointment/appointment.service.js";
+import { cancelAppointmentWithRefund, transitionAppointmentStatus } from "../appointment/appointment.service.js";
 
 export interface UpdateProviderInput {
   providerType?: "Doctor" | "Nurse" | "Physiotherapist" | "LabSpecialist";
@@ -386,9 +386,9 @@ export class ProviderModel {
     appointmentId: string,
     nextStatus: "Confirmed" | "InProgress" | "Completed" | "Cancelled",
   ) {
-    // تحقق أن الموعد يخص هذا المزود
+    // Verify ownership and who controls approval for this service.
     const ownership = await pool.query(
-      `SELECT 1
+      `SELECT pa."organizerId", ps."deliveryMode"
        FROM public."Appointment" a
        JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
        JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
@@ -396,12 +396,19 @@ export class ProviderModel {
        LIMIT 1`,
       [appointmentId, providerId],
     );
+    if (ownership.rows.length === 0) return null;
 
-    if (ownership.rows.length === 0) {
-      return null;
+    const { organizerId, deliveryMode } = ownership.rows[0];
+    if (nextStatus === "Confirmed" && organizerId) {
+      throw { status: 403, message: "The organization must approve appointments for its services", code: "ORGANIZATION_APPROVAL_REQUIRED" };
     }
-
-    const cancelledBy = nextStatus === "Cancelled" ? "Provider" : null;
-    return transitionAppointmentStatus(appointmentId, nextStatus, cancelledBy);
+    if (String(deliveryMode || "").toLowerCase() === "online" && ["InProgress", "Completed"].includes(nextStatus)) {
+      throw { status: 403, message: "Online session status is controlled by the video session lifecycle", code: "VIDEO_LIFECYCLE_MANAGED" };
+    }
+    if (nextStatus === "Cancelled") {
+      const cancellation = await cancelAppointmentWithRefund(appointmentId, "Provider", 100);
+      return cancellation.appointment;
+    }
+    return transitionAppointmentStatus(appointmentId, nextStatus);
   }
 }

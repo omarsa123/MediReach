@@ -2,6 +2,8 @@ import type { Request, Response } from "express";
 import { AppointmentModel } from "./appointment.model.js";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
+import { cancelAppointmentWithRefund } from "./appointment.service.js";
+import { pool } from "../../config/dbconfig.js";
 
 export class AppointmentController {
   static create = catchAsync(
@@ -91,13 +93,26 @@ export class AppointmentController {
         return;
       }
 
-      // تحقق الملكية: المريض أو المزود أو الأدمن أو المؤسسة
+      // تحقق الملكية بدقة: المريض، المزود المالك، الأدمن، أو المؤسسة المالكة للموعد حصراً
       const isPatient = appointment.patientId === user.userId;
       const isProvider =
         user.role === "provider" &&
         (await AppointmentModel.isProviderOwner(id, user.userId));
-      const isPrivileged =
-        user.role === "admin" || user.role === "organization";
+
+      let isOrganizer = false;
+      if (user.role === "organization") {
+        const meta = await pool.query(
+          `SELECT pa."organizerId"
+           FROM public."Appointment" a
+           JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
+           JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
+           WHERE a."appointmentId" = $1`,
+          [id],
+        );
+        isOrganizer = meta.rows[0]?.organizerId === user.userId;
+      }
+
+      const isPrivileged = user.role === "admin" || isOrganizer;
 
       if (!isPatient && !isProvider && !isPrivileged) {
         res.status(403).json(errorResponse("Forbidden", "FORBIDDEN"));
@@ -131,8 +146,21 @@ export class AppointmentController {
       const isProvider =
         user.role === "provider" &&
         (await AppointmentModel.isProviderOwner(id, user.userId));
-      const isPrivileged =
-        user.role === "admin" || user.role === "organization";
+
+      let isOrganizer = false;
+      if (user.role === "organization") {
+        const meta = await pool.query(
+          `SELECT pa."organizerId"
+           FROM public."Appointment" a
+           JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
+           JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
+           WHERE a."appointmentId" = $1`,
+          [id],
+        );
+        isOrganizer = meta.rows[0]?.organizerId === user.userId;
+      }
+
+      const isPrivileged = user.role === "admin" || isOrganizer;
 
       if (!isPatient && !isProvider && !isPrivileged) {
         res.status(403).json(errorResponse("Forbidden", "FORBIDDEN"));
@@ -148,15 +176,18 @@ export class AppointmentController {
               ? "Organizer"
               : "Admin";
 
-      // يستخدم transitionAppointmentStatus → يمنع إلغاء Completed مثلاً
-      const updated = await AppointmentModel.updateStatus(
-        id,
-        "Cancelled",
-        cancelledBy,
-      );
-      res.json(
-        successResponse({ appointment: updated }, "Appointment cancelled"),
-      );
+      const configuredPatientRefundPercent = process.env.PATIENT_CANCELLATION_REFUND_PERCENT?.trim();
+      const parsedPatientRefundPercent = configuredPatientRefundPercent ? Number(configuredPatientRefundPercent) : Number.NaN;
+      if (user.role === "patient" && configuredPatientRefundPercent && (!Number.isFinite(parsedPatientRefundPercent) || parsedPatientRefundPercent < 0 || parsedPatientRefundPercent > 100)) {
+        res.status(500).json({ success: false, message: "PATIENT_CANCELLATION_REFUND_PERCENT must be a number from 0 to 100", code: "INVALID_REFUND_POLICY" });
+        return;
+      }
+      const refundPercent = user.role === "patient"
+        ? (Number.isFinite(parsedPatientRefundPercent) ? parsedPatientRefundPercent : null)
+        : 100;
+
+      const cancellation = await cancelAppointmentWithRefund(id, cancelledBy, refundPercent);
+      res.json(successResponse(cancellation, "Appointment cancelled; refund obligation recorded"));
     },
   );
 }

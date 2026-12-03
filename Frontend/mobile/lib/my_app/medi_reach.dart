@@ -1,13 +1,9 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:medireach/feature/doctor/data/datasources/doctor_remote_data_source.dart';
 import 'package:medireach/feature/patient/presentation/views/patient_home_view.dart';
-import '../core/network/api_client.dart';
 import '../feature/auth/presentation/view/new_password_view.dart';
 import '../feature/patient/view_model/patient_cubit.dart';
-
 import '../core/services/deep_link_service.dart';
 import '../core/services/user_preferences.dart';
 import '../feature/auth/data/auth_repository.dart';
@@ -25,7 +21,6 @@ import '../feature/auth/presentation/view/reset_password_view.dart';
 import '../feature/auth/presentation/view/select_role.dart';
 import '../feature/auth/presentation/view/splash_view.dart';
 import '../feature/auth/widgets/auth_snack_bar.dart';
-import '../feature/doctor/data/repositories/doctor_repository.dart';
 import '../feature/doctor/presentation/cubit/doctor_cubit.dart';
 import '../feature/doctor/presentation/view/doctor_main_view.dart';
 
@@ -34,7 +29,7 @@ class Medireach extends StatefulWidget {
 
   @override
   State<Medireach> createState() => _MedireachState();
-} 
+}
 
 class _MedireachState extends State<Medireach> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
@@ -172,7 +167,6 @@ class _MedireachState extends State<Medireach> {
         BlocProvider<AuthCubit>(create: (_) => AuthCubit(AuthRepository())),
         BlocProvider<PatientCubit>(create: (_) => PatientCubit()),
         BlocProvider<DoctorCubit>(create: (_) => DoctorCubit()),
-
       ],
       child: MaterialApp(
         navigatorKey: _navigatorKey,
@@ -220,7 +214,9 @@ class _MedireachState extends State<Medireach> {
             '/onboarding': (_) => const OnbardingView(),
             '/select_role': (context) {
               final args = ModalRoute.of(context)?.settings.arguments;
-              final data = args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{};
+              final data = args is Map
+                  ? Map<String, dynamic>.from(args)
+                  : <String, dynamic>{};
               return SelectRole(
                 registrationToken: data['registrationToken']?.toString(),
                 googleEmail: data['email']?.toString(),
@@ -229,18 +225,36 @@ class _MedireachState extends State<Medireach> {
             },
             '/patient_register': (context) {
               final args = ModalRoute.of(context)?.settings.arguments;
-              final data = args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{};
-              return PatientRegistrationView(registrationToken: data['registrationToken']?.toString(), googleEmail: data['email']?.toString(), googleName: data['name']?.toString());
+              final data = args is Map
+                  ? Map<String, dynamic>.from(args)
+                  : <String, dynamic>{};
+              return PatientRegistrationView(
+                registrationToken: data['registrationToken']?.toString(),
+                googleEmail: data['email']?.toString(),
+                googleName: data['name']?.toString(),
+              );
             },
             '/doctor_register': (context) {
               final args = ModalRoute.of(context)?.settings.arguments;
-              final data = args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{};
-              return DoctorRegistrationView(registrationToken: data['registrationToken']?.toString(), googleEmail: data['email']?.toString(), googleName: data['name']?.toString());
+              final data = args is Map
+                  ? Map<String, dynamic>.from(args)
+                  : <String, dynamic>{};
+              return DoctorRegistrationView(
+                registrationToken: data['registrationToken']?.toString(),
+                googleEmail: data['email']?.toString(),
+                googleName: data['name']?.toString(),
+              );
             },
             '/provider_register': (context) {
               final args = ModalRoute.of(context)?.settings.arguments;
-              final data = args is Map ? Map<String, dynamic>.from(args) : <String, dynamic>{};
-              return DoctorRegistrationView(registrationToken: data['registrationToken']?.toString(), googleEmail: data['email']?.toString(), googleName: data['name']?.toString());
+              final data = args is Map
+                  ? Map<String, dynamic>.from(args)
+                  : <String, dynamic>{};
+              return DoctorRegistrationView(
+                registrationToken: data['registrationToken']?.toString(),
+                googleEmail: data['email']?.toString(),
+                googleName: data['name']?.toString(),
+              );
             },
             '/patient_login': (_) => const PatientLoginView(),
             '/doctor_login': (_) => const DoctorLoginView(),

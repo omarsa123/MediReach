@@ -1,6 +1,11 @@
 import { supabaseAdmin } from "../config/subabase.js";
 
-type UploadKind = "profile" | "medical-document" | "recording" | "organization-license";
+type UploadKind =
+  | "profile"
+  | "medical-document"
+  | "recording"
+  | "organization-license"
+  | "organization-document";
 
 const BUCKETS: Record<UploadKind, string> = {
   profile: process.env.SUPABASE_STORAGE_BUCKET || "profile-images",
@@ -9,15 +14,44 @@ const BUCKETS: Record<UploadKind, string> = {
   recording: process.env.SUPABASE_RECORDINGS_BUCKET || "recordings",
   "organization-license":
     process.env.SUPABASE_ORG_LICENSES_BUCKET || "organization-licenses",
+  "organization-document":
+    process.env.SUPABASE_ORG_DOCS_BUCKET || "org-documents",
 };
 
 export class StorageService {
-  private static async ensurePublicBucket(bucket: string): Promise<void> {
+  static async ensurePrivateRecordingBucket(): Promise<void> {
+    const bucket = BUCKETS.recording;
+    const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
+    if (error || !data) {
+      const { error: createError } = await supabaseAdmin.storage.createBucket(bucket, { public: false });
+      if (createError && !createError.message.toLowerCase().includes("already exists")) {
+        throw new Error(`Unable to create private recording bucket: ${createError.message}`);
+      }
+      return;
+    }
+    if (data.public) {
+      const { error: updateError } = await supabaseAdmin.storage.updateBucket(bucket, { public: false });
+      if (updateError) throw new Error(`Unable to make recording bucket private: ${updateError.message}`);
+    }
+  }
+
+  static async deleteRecording(storagePath: string): Promise<void> {
+    if (!storagePath || storagePath.startsWith("/") || storagePath.includes("..") || /^https?:\/\//i.test(storagePath)) {
+      throw new Error("Invalid recording storage path");
+    }
+    const { error } = await supabaseAdmin.storage.from(BUCKETS.recording).remove([storagePath]);
+    if (error) throw new Error(`Recording deletion failed: ${error.message}`);
+  }
+
+  private static async ensureBucket(
+    bucket: string,
+    isPublic: boolean,
+  ): Promise<void> {
     const { data, error } = await supabaseAdmin.storage.getBucket(bucket);
     if (error || !data) {
       const { error: createError } = await supabaseAdmin.storage.createBucket(
         bucket,
-        { public: true },
+        { public: isPublic },
       );
       if (createError && !createError.message.includes("already exists")) {
         console.error("[StorageService] Bucket creation error:", createError);
@@ -72,7 +106,7 @@ export class StorageService {
     const ext = mime === "image/jpeg" ? "jpg" : mime.split("/")[1];
     const bucket = BUCKETS.profile;
 
-    await this.ensurePublicBucket(bucket);
+    await this.ensureBucket(bucket, true);
 
     const path = `${userId}/${Date.now()}.${ext}`;
     const { data, error } = await supabaseAdmin.storage
@@ -84,7 +118,6 @@ export class StorageService {
       });
 
     if (error || !data) {
-      console.error("[StorageService] Upload failed:", error);
       throw {
         status: 502,
         message: error?.message || "Image upload failed",
@@ -100,8 +133,7 @@ export class StorageService {
   }
 
   /**
-   * رفع ملف طبي (مستند / تسجيل) من base64
-   * يرجع الـ public URL للتخزين في قاعدة البيانات
+   * رفع مستند طبي بشكل آمن (Private Bucket) وإرجاع مسار التخزين (Storage Path) بدلاً من الرابط العام
    */
   static async uploadMedicalFile(options: {
     base64Data: string;
@@ -120,7 +152,6 @@ export class StorageService {
       };
     }
 
-    // data:<mime>;base64,<payload>
     const match = base64Data.match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/);
     if (!match) {
       throw {
@@ -142,7 +173,6 @@ export class StorageService {
       };
     }
 
-    // أنواع مسموحة للمستندات والتسجيلات
     const allowedDocs = [
       "application/pdf",
       "image/jpeg",
@@ -174,7 +204,11 @@ export class StorageService {
     const ext = extFromName || extFromMime;
 
     const bucket = BUCKETS[kind];
-    const path = `${ownerId}/${Date.now()}.${ext}`;
+    // اجعل البكيت الخاصة بالمستندات الطبية غير عامة (Private) للأمان
+    await this.ensureBucket(bucket, false);
+
+    const safeName = (fileName || "file").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${ownerId}/${Date.now()}_${safeName}`;
 
     const { data, error } = await supabaseAdmin.storage
       .from(bucket)
@@ -192,16 +226,34 @@ export class StorageService {
       };
     }
 
-    const { data: publicData } = supabaseAdmin.storage
-      .from(bucket)
-      .getPublicUrl(data.path);
-
-    return publicData.publicUrl;
+    // نرجع الـ path فقط لتخزينه في جدول قاعدة البيانات بأمان
+    return data.path;
   }
 
   /**
-   * Upload organization license document (PDF, JPG, PNG) from base64 data URL.
+   * توليد Signed URL مؤقت لتحميل أو معاينة المستند الطبي
    */
+  static async createMedicalDocumentDownloadUrl(
+    storagePath: string,
+    expiresInSeconds = 3600,
+  ): Promise<string> {
+    const bucket = BUCKETS["medical-document"];
+    const { data, error } = await supabaseAdmin.storage
+      .from(bucket)
+      .createSignedUrl(storagePath, expiresInSeconds);
+
+    if (error || !data?.signedUrl) {
+      throw {
+        status: 502,
+        message:
+          error?.message || "Failed to create medical document download URL",
+        code: "MEDICAL_DOC_DOWNLOAD_URL_FAILED",
+      };
+    }
+
+    return data.signedUrl;
+  }
+
   static async uploadOrganizationLicense(
     base64Data: unknown,
     organizationId: string,
@@ -235,10 +287,16 @@ export class StorageService {
       };
     }
 
-    const ext = mime === "application/pdf" ? "pdf" : mime === "image/jpeg" ? "jpg" : "png";
+    const ext =
+      mime === "application/pdf"
+        ? "pdf"
+        : mime === "image/jpeg"
+          ? "jpg"
+          : "png";
     const bucket = BUCKETS["organization-license"];
-    const path = `${organizationId}/${Date.now()}.${ext}`;
+    await this.ensureBucket(bucket, true);
 
+    const path = `${organizationId}/${Date.now()}.${ext}`;
     const { data, error } = await supabaseAdmin.storage
       .from(bucket)
       .upload(path, buffer, {
@@ -262,9 +320,6 @@ export class StorageService {
     return publicData.publicUrl;
   }
 
-  /**
-   * Create a signed upload URL for direct-to-Supabase session recording upload.
-   */
   static async createRecordingUploadUrl(options: {
     providerId: string;
     appointmentId: string | number;
@@ -274,6 +329,8 @@ export class StorageService {
     const safeName = options.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
     const path = `${options.providerId}/${options.appointmentId}/${Date.now()}_${safeName}`;
     const bucket = BUCKETS.recording;
+
+    await this.ensureBucket(bucket, false);
 
     const { data, error } = await supabaseAdmin.storage
       .from(bucket)
@@ -294,9 +351,6 @@ export class StorageService {
     };
   }
 
-  /**
-   * Create a short-lived signed download URL for a stored session recording.
-   */
   static async createRecordingDownloadUrl(
     storagePath: string,
     expiresInSeconds = 3600,

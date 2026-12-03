@@ -1,6 +1,24 @@
 import { pool } from "../../config/dbconfig.js";
 
 export class RateModel {
+  // دالة جديدة لجلب أطراف الموعد للتحقق من الصلاحيات
+  static async getAppointmentParties(appointmentId: number | string) {
+    const result = await pool.query(
+      `SELECT
+         a."appointmentId",
+         a."patientId",
+         a."status",
+         pa."providerId",
+         pa."organizerId"
+       FROM public."Appointment" a
+       JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
+       JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
+       WHERE a."appointmentId" = $1`,
+      [appointmentId],
+    );
+    return result.rows[0] || null;
+  }
+
   static async findByAppointment(appointmentId: number | string) {
     const result = await pool.query(
       `SELECT * FROM public."Rate" WHERE "appointmentId" = $1`,

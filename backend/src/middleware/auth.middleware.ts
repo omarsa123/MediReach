@@ -41,9 +41,22 @@ export const requireAuth = catchAsync(
         return;
       }
 
-      let decoded: { userId: string };
+      let decoded: { userId: string; type?: string };
       try {
-        decoded = jwt.verify(token, secret) as { userId: string };
+        decoded = jwt.verify(token, secret) as {
+          userId: string;
+          type?: string;
+        };
+
+        // منع استخدام الـ Refresh Token في المسارات المحمية العادية
+        if (decoded.type === "refresh") {
+          res.status(401).json({
+            success: false,
+            error: "Cannot use a refresh token as an access token.",
+            code: "INVALID_TOKEN_TYPE",
+          });
+          return;
+        }
       } catch {
         res.status(401).json({
           success: false,

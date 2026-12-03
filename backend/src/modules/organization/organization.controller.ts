@@ -462,6 +462,28 @@ export class OrganizationController {
     },
   );
 
+  static updateAppointmentStatus = catchAsync(
+    async (req: Request, res: Response): Promise<void> => {
+      const user = (req as any).user;
+      const appointmentId = String(req.params.appointmentId || "").trim();
+      const status = String(req.body?.status || "").trim();
+      if (!["Confirmed", "Cancelled"].includes(status)) {
+        res.status(400).json(errorResponse("Organization may only Confirm or Cancel an appointment", "INVALID_STATUS"));
+        return;
+      }
+      const appointment = await OrganizationModel.updateAppointmentStatus(
+        user.userId,
+        appointmentId,
+        status as "Confirmed" | "Cancelled",
+      );
+      if (!appointment) {
+        res.status(404).json(errorResponse("Organization appointment not found", "NOT_FOUND"));
+        return;
+      }
+      res.json(successResponse({ appointment }, "Organization appointment decision saved"));
+    },
+  );
+
   static getAssignment = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       const user = (req as any).user;

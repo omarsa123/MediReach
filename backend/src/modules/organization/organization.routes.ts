@@ -159,6 +159,12 @@ organizationRouter.get(
   authorizeRoles("organization"),
   OrganizationController.listAppointments,
 );
+organizationRouter.patch(
+  "/appointments/:appointmentId/status",
+  requireAuth,
+  authorizeRoles("organization"),
+  OrganizationController.updateAppointmentStatus,
+);
 organizationRouter.get(
   "/assignments/:assignmentId",
   requireAuth,

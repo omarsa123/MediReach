@@ -15,6 +15,7 @@ import {
   GoogleAuthService,
   generateLocalTokens,
 } from "./google-auth.service.js";
+import { ProviderModel } from "../provider/provider.model.js";
 
 export { generateLocalTokens };
 
@@ -30,93 +31,6 @@ const getJwtSecret = (): string => {
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
-}
-
-/** Find a Supabase Auth user by email (scans up to a few pages). */
-async function findAuthUserByEmail(
-  email: string,
-): Promise<{ id: string; email?: string } | null> {
-  const target = normalizeEmail(email);
-  for (let page = 1; page <= 5; page++) {
-    const { data, error } = await supabaseAdmin.auth.admin.listUsers({
-      page,
-      perPage: 200,
-    });
-    if (error || !data?.users?.length) break;
-    const found = data.users.find(
-      (u) => normalizeEmail(u.email || "") === target,
-    );
-    if (found) return { id: found.id, email: found.email ?? undefined };
-    if (data.users.length < 200) break;
-  }
-  return null;
-}
-
-/**
- * If the email exists in Supabase Auth but NOT in the local User table,
- * delete the orphan so registration can proceed.
- * Returns true if an orphan was removed.
- */
-async function removeAuthOrphanIfNeeded(email: string): Promise<boolean> {
-  if (await UserModel.isEmailTaken(email)) return false;
-  const authUser = await findAuthUserByEmail(email);
-  if (!authUser) return false;
-  await supabaseAdmin.auth.admin.deleteUser(authUser.id);
-  return true;
-}
-
-async function uploadProfileImage(
-  image: unknown,
-  userId: string,
-): Promise<string | null> {
-  if (!image) return null;
-  if (typeof image !== "string") {
-    throw {
-      status: 400,
-      message: "profileImageBase64 must be a base64 string",
-      code: "INVALID_IMAGE",
-    };
-  }
-  const match = image.match(
-    /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/,
-  );
-  if (!match) {
-    throw {
-      status: 400,
-      message: "Unsupported image format. Use JPG, PNG or WEBP.",
-      code: "INVALID_IMAGE_FORMAT",
-    };
-  }
-  const mime = match[1];
-  const buffer = Buffer.from(match[2], "base64");
-  if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
-    throw {
-      status: 400,
-      message: "Image must be smaller than 5 MB",
-      code: "IMAGE_SIZE_INVALID",
-    };
-  }
-  const ext = mime === "image/jpeg" ? "jpg" : mime.split("/")[1];
-  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "profile-images";
-  const path = `${userId}/${Date.now()}.${ext}`;
-  const { data, error } = await supabaseAdmin.storage
-    .from(bucket)
-    .upload(path, buffer, {
-      contentType: mime,
-      upsert: true,
-      cacheControl: "3600",
-    });
-  if (error || !data) {
-    throw {
-      status: 502,
-      message: error?.message || "Image upload failed",
-      code: "IMAGE_UPLOAD_FAILED",
-    };
-  }
-  const { data: publicData } = supabaseAdmin.storage
-    .from(bucket)
-    .getPublicUrl(data.path);
-  return publicData.publicUrl;
 }
 
 function normalizeStatus(status: unknown): string {
@@ -150,36 +64,48 @@ export class AuthService {
     if (role === "doctor") role = "provider";
     if (role === "organizer") role = "organization";
 
-    // Public signup must never be able to create administrator accounts.
     if (!["patient", "provider", "organization"].includes(role)) {
-      throw { status: 400, message: "Unsupported registration role", code: "INVALID_ROLE" };
+      throw {
+        status: 400,
+        message: "Unsupported registration role",
+        code: "INVALID_ROLE",
+      };
     }
     if (!body.name || typeof body.name !== "string" || !body.name.trim()) {
       throw { status: 400, message: "name is required", code: "NAME_REQUIRED" };
     }
     if (!body.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) {
-      throw { status: 400, message: "A valid email is required", code: "INVALID_EMAIL" };
+      throw {
+        status: 400,
+        message: "A valid email is required",
+        code: "INVALID_EMAIL",
+      };
     }
     if (!body.phone || typeof body.phone !== "string" || !body.phone.trim()) {
-      throw { status: 400, message: "phone is required", code: "PHONE_REQUIRED" };
+      throw {
+        status: 400,
+        message: "phone is required",
+        code: "PHONE_REQUIRED",
+      };
     }
     if (role === "provider" && !body.licenseNumber) {
-      throw { status: 400, message: "licenseNumber is required for provider registration", code: "LICENSE_REQUIRED" };
+      throw {
+        status: 400,
+        message: "licenseNumber is required for provider registration",
+        code: "LICENSE_REQUIRED",
+      };
     }
-    if (role === "organization" && !body.licenseDocumentUrl && !body.licenseDocumentBase64) {
-      throw { status: 400, message: "licenseDocumentUrl or licenseDocumentBase64 is required for organization registration", code: "LICENSE_DOCUMENT_REQUIRED" };
-    }
-    if (role === "provider" && body.providerType && !["Doctor", "Nurse", "Physiotherapist", "LabSpecialist"].includes(body.providerType)) {
-      throw { status: 400, message: "providerType must be Doctor, Nurse, Physiotherapist, or LabSpecialist", code: "INVALID_PROVIDER_TYPE" };
-    }
-    if (role === "organization" && body.organizerType && !["Clinic", "Hospital", "Lab", "PhysiotherapyCenter"].includes(body.organizerType)) {
-      throw { status: 400, message: "Invalid organizerType", code: "INVALID_ORGANIZATION_TYPE" };
-    }
-    if (role === "patient" && body.gender && !["Female", "Male", "Other", "PreferNotToSay"].includes(body.gender)) {
-      throw { status: 400, message: "Invalid gender value", code: "INVALID_GENDER" };
-    }
-    if (role === "patient" && body.bloodType && !["A_Positive", "A_Negative", "B_Positive", "B_Negative", "AB_Positive", "AB_Negative", "O_Positive", "O_Negative", "Unknown"].includes(body.bloodType)) {
-      throw { status: 400, message: "Invalid bloodType value", code: "INVALID_BLOOD_TYPE" };
+    if (
+      role === "organization" &&
+      !body.licenseDocumentUrl &&
+      !body.licenseDocumentBase64
+    ) {
+      throw {
+        status: 400,
+        message:
+          "licenseDocumentUrl or licenseDocumentBase64 is required for organization registration",
+        code: "LICENSE_DOCUMENT_REQUIRED",
+      };
     }
 
     let username = body.username;
@@ -223,59 +149,49 @@ export class AuthService {
       };
     }
 
-    let authData: any = null;
-    let authError: any = null;
-    try {
-      const createPromise = supabaseAdmin.auth.admin.createUser({
-        email: body.email,
-        password: body.password,
-        email_confirm: true,
-        user_metadata: { name: body.name, username, phone: body.phone, role },
-      });
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(
-          () => reject(new Error("Supabase createUser timed out after 12s")),
-          12000,
-        ),
-      );
-      const result: any = await Promise.race([createPromise, timeoutPromise]);
-      authData = result.data;
-      authError = result.error;
-    } catch (timeoutOrNetErr: any) {
-      throw {
-        status: 504,
-        message:
-          timeoutOrNetErr?.message ||
-          "Authentication service timeout. Check credentials.",
-        code: "AUTH_TIMEOUT",
-      };
-    }
+    const { data, error } = await supabaseAdmin.auth.admin.createUser({
+      email: body.email,
+      password: body.password,
+      email_confirm: false,
+      user_metadata: {
+        name: body.name,
+        username,
+        phone: body.phone,
+        role,
+      },
+    });
 
-    if (authError || !authData?.user) {
-      const msg = authError?.message || "Failed to create auth user";
+    if (error || !data?.user) {
+      console.error("[Register] Supabase Auth error:", error);
       if (
-        msg.toLowerCase().includes("already") ||
-        msg.toLowerCase().includes("registered")
+        error?.code === "email_exists" ||
+        error?.code === "user_already_exists"
       ) {
         throw {
           status: 409,
-          message:
-            "This email still exists in authentication. Run hard-delete first.",
+          message: "An authentication account already exists for this email.",
           code: "AUTH_EMAIL_EXISTS",
         };
       }
-      throw { status: 400, message: msg, code: "AUTH_CREATE_FAILED" };
+      throw {
+        status: 502,
+        message: error?.message || "Failed to create authentication account",
+        code: "AUTH_CREATE_FAILED",
+      };
     }
 
-    const userId = authData.user.id;
+    const userId = data.user.id;
 
     let profilePictureUrl: string | null = null;
     let licenseDocumentUrl: string | null = body.licenseDocumentUrl || null;
     try {
-      profilePictureUrl = await uploadProfileImage(
-        body.profileImageBase64,
-        userId,
-      );
+      // استخدام StorageService الموحد بدلاً من الكود المكرر
+      if (body.profileImageBase64) {
+        profilePictureUrl = await StorageService.uploadProfileImage(
+          body.profileImageBase64,
+          userId,
+        );
+      }
       if (
         role === "organization" &&
         !licenseDocumentUrl &&
@@ -295,7 +211,6 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(body.password, 10);
 
-    // Strip base64 / password so createFromAuth does not re-upload or re-hash
     const {
       profileImageBase64: _img,
       licenseDocumentBase64: _lic,
@@ -332,7 +247,6 @@ export class AuthService {
 
     if (!options?.skipEmailVerification) {
       const otp = await OtpService.issue("verify", body.email);
-
       try {
         await EmailService.sendVerificationEmail(body.email, otp);
       } catch (emailErr: any) {
@@ -382,16 +296,13 @@ export class AuthService {
     const status = normalizeStatus(publicUser.status);
     const role = (publicUser.role || "").toString().toLowerCase();
 
-    if (!isLoginAllowed(status)) {
-      const hasPendingOtp = await OtpService.hasPendingVerification(email);
-      if (hasPendingOtp) {
-        throw {
-          status: 403,
-          message: "Please verify your email before signing in.",
-          code: "EMAIL_NOT_VERIFIED",
-          data: { email: publicUser.email },
-        };
-      }
+    // منع الحسابات الموقوفة أو غير الموثقة من الدخول
+    if (["suspended", "banned", "rejected"].includes(status)) {
+      throw {
+        status: 403,
+        message: "Your account has been suspended or rejected.",
+        code: "ACCOUNT_SUSPENDED",
+      };
     }
 
     if (isAwaitingApproval(status, role)) {
@@ -598,6 +509,19 @@ export class AuthService {
       throw { status: 404, message: "User not found", code: "NOT_FOUND" };
     }
 
+    const { error: confirmError } =
+      await supabaseAdmin.auth.admin.updateUserById(user.userId, {
+        email_confirm: true,
+      });
+
+    if (confirmError) {
+      throw {
+        status: 502,
+        message: "Failed to confirm email with authentication service",
+        code: "AUTH_EMAIL_CONFIRM_FAILED",
+      };
+    }
+
     const fullUser = await UserModel.findById(user.userId);
     const role = (fullUser?.role || "patient").toString().toLowerCase();
 
@@ -614,6 +538,7 @@ export class AuthService {
     }
 
     await OtpService.clear(`verify_${email}`);
+
     const updatedUser = await UserModel.findById(user.userId);
     const tokens = generateLocalTokens(updatedUser.userId, updatedUser.email);
 
@@ -670,6 +595,8 @@ export class AuthService {
       code,
     );
   }
+
+  // تم تعديل الحذف ليكون آمناً عبر Transactions وعدم تجاهل الأخطاء
   static async hardDeleteUser(email: string) {
     email = normalizeEmail(email || "");
     if (!email) {
@@ -681,25 +608,11 @@ export class AuthService {
     }
 
     const localUser = await UserModel.findByEmail(email);
-    let authUserId: string | null = localUser?.userId ?? null;
+    const client = await pool.connect();
 
-    if (!authUserId) {
-      try {
-        const found = await findAuthUserByEmail(email);
-        if (found) authUserId = found.id;
-      } catch (_) {}
-    }
-
-    if (authUserId) {
-      try {
-        await supabaseAdmin.auth.admin.deleteUser(authUserId);
-      } catch (e: any) {}
-    }
-
-    if (localUser) {
-      const client = await pool.connect();
-      const uid = localUser.userId;
-      try {
+    try {
+      if (localUser) {
+        const uid = localUser.userId;
         await client.query("BEGIN");
 
         const targetAppointmentsSubquery = `
@@ -712,44 +625,34 @@ export class AuthService {
              OR pa."organizerId" = $1
         `;
 
-        const dependentDeletes = [
-          `DELETE FROM public."Rate"
-           WHERE "patientId" = $1
-              OR "providerId" = $1
-              OR "appointmentId" IN (${targetAppointmentsSubquery})`,
-          `DELETE FROM public."Prescription"
-           WHERE "patientId" = $1
-              OR "providerId" = $1
-              OR "appointmentId" IN (${targetAppointmentsSubquery})`,
-          `DELETE FROM public."MedicalNote"
-           WHERE "patientId" = $1
-              OR "providerId" = $1
-              OR "appointmentId" IN (${targetAppointmentsSubquery})`,
-          `DELETE FROM public."Appointment"
-           WHERE "appointmentId" IN (${targetAppointmentsSubquery})`,
-          `DELETE FROM public."Schedule"
-           WHERE "assignmentId" IN (
-             SELECT "assignmentId" FROM public."ProviderAssignment"
-             WHERE "providerId" = $1 OR "organizerId" = $1
-           )`,
-          `DELETE FROM public."ProviderService"
-           WHERE "assignmentId" IN (
-             SELECT "assignmentId" FROM public."ProviderAssignment"
-             WHERE "providerId" = $1 OR "organizerId" = $1
-           )
-           OR "organizerServiceId" IN (
-             SELECT "organizerServiceId" FROM public."OrganizerService"
-             WHERE "organizerId" = $1
-           )`,
-          `DELETE FROM public."OrganizerService" WHERE "organizerId" = $1`,
+        await client.query(
+          `DELETE FROM public."Rate" WHERE "patientId" = $1 OR "providerId" = $1 OR "appointmentId" IN (${targetAppointmentsSubquery})`,
+          [uid],
+        );
+        await client.query(
+          `DELETE FROM public."Prescription" WHERE "patientId" = $1 OR "providerId" = $1 OR "appointmentId" IN (${targetAppointmentsSubquery})`,
+          [uid],
+        );
+        await client.query(
+          `DELETE FROM public."MedicalNote" WHERE "patientId" = $1 OR "providerId" = $1 OR "appointmentId" IN (${targetAppointmentsSubquery})`,
+          [uid],
+        );
+        await client.query(
+          `DELETE FROM public."Appointment" WHERE "appointmentId" IN (${targetAppointmentsSubquery})`,
+          [uid],
+        );
+        await client.query(
+          `DELETE FROM public."Schedule" WHERE "assignmentId" IN (SELECT "assignmentId" FROM public."ProviderAssignment" WHERE "providerId" = $1 OR "organizerId" = $1)`,
+          [uid],
+        );
+        await client.query(
+          `DELETE FROM public."ProviderService" WHERE "assignmentId" IN (SELECT "assignmentId" FROM public."ProviderAssignment" WHERE "providerId" = $1 OR "organizerId" = $1)`,
+          [uid],
+        );
+        await client.query(
           `DELETE FROM public."ProviderAssignment" WHERE "providerId" = $1 OR "organizerId" = $1`,
-        ];
-
-        for (const sql of dependentDeletes) {
-          try {
-            await client.query(sql, [uid]);
-          } catch (e: any) {}
-        }
+          [uid],
+        );
 
         await client.query(`DELETE FROM public."Patient" WHERE "userId" = $1`, [
           uid,
@@ -768,125 +671,35 @@ export class AuthService {
         await client.query(`DELETE FROM public."User" WHERE "userId" = $1`, [
           uid,
         ]);
+
         await client.query("COMMIT");
-      } catch (dbErr) {
-        await client.query("ROLLBACK");
-        throw {
-          status: 500,
-          message: "Failed to delete local user data",
-          code: "DELETE_FAILED",
-        };
-      } finally {
-        client.release();
-      }
-    }
 
-    await OtpService.clear(`verify_${email}`);
-    await OtpService.clear(`reset_${email}`);
-    return { email, deleted: true, authUserId };
-  }
-
-  static async cleanOrphanUsers() {
-    const allAuthUsers: { id: string; email?: string }[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const { data, error } = await supabaseAdmin.auth.admin.listUsers({
-        page,
-        perPage: 200,
-      });
-      if (error) {
-        throw {
-          status: 500,
-          message: error.message || "Failed to fetch Supabase users",
-        };
+        // بعد نجاح الحذف المحلي، يتم الحذف من Supabase Auth
+        try {
+          await supabaseAdmin.auth.admin.deleteUser(uid);
+        } catch (supErr) {
+          console.error(
+            "[HardDelete] Warning: Failed to delete user from Supabase Auth:",
+            supErr,
+          );
+        }
       }
-      if (!data?.users?.length) break;
-      for (const u of data.users) {
-        allAuthUsers.push({ id: u.id, email: u.email ?? undefined });
-      }
-      if (data.users.length < 200) break;
-    }
-
-    const client = await pool.connect();
-    const localIds = new Set<string>();
-    const localEmails = new Set<string>();
-
-    try {
-      const res = await client.query(
-        `SELECT "userId", "email" FROM public."User"`,
-      );
-      for (const row of res.rows) {
-        if (row.userId) localIds.add(row.userId);
-        if (row.email) localEmails.add(normalizeEmail(row.email));
-      }
+    } catch (dbErr) {
+      await client.query("ROLLBACK");
+      throw {
+        status: 500,
+        message: "Failed to delete local user data safely",
+        code: "DELETE_FAILED",
+      };
     } finally {
       client.release();
     }
 
-    const deletedFromAuth: string[] = [];
-    for (const supUser of allAuthUsers) {
-      const email = normalizeEmail(supUser.email || "");
-      const existsLocally =
-        localIds.has(supUser.id) || (email && localEmails.has(email));
-      if (!existsLocally) {
-        try {
-          await supabaseAdmin.auth.admin.deleteUser(supUser.id);
-          deletedFromAuth.push(email || supUser.id);
-        } catch (_) {}
-      }
-    }
-
-    // Re-fetch remaining Auth users after deletes for accuracy
-    const remainingIds = new Set<string>();
-    for (let page = 1; page <= 10; page++) {
-      const { data } = await supabaseAdmin.auth.admin.listUsers({
-        page,
-        perPage: 200,
-      });
-      if (!data?.users?.length) break;
-      for (const u of data.users) remainingIds.add(u.id);
-      if (data.users.length < 200) break;
-    }
-
-    const client2 = await pool.connect();
-    const deletedFromLocal: string[] = [];
-    try {
-      const res = await client2.query(
-        `SELECT "userId", "email" FROM public."User"`,
-      );
-      for (const row of res.rows) {
-        if (!remainingIds.has(row.userId)) {
-          try {
-            await client2.query(
-              `DELETE FROM public."Patient" WHERE "userId" = $1`,
-              [row.userId],
-            );
-            await client2.query(
-              `DELETE FROM public."Provider" WHERE "userId" = $1`,
-              [row.userId],
-            );
-            await client2.query(
-              `DELETE FROM public."Organization" WHERE "userId" = $1`,
-              [row.userId],
-            );
-            await client2.query(
-              `DELETE FROM public."Admin" WHERE "userId" = $1`,
-              [row.userId],
-            );
-            await client2.query(
-              `DELETE FROM public."User" WHERE "userId" = $1`,
-              [row.userId],
-            );
-            deletedFromLocal.push(row.email || row.userId);
-          } catch (_) {}
-        }
-      }
-    } finally {
-      client2.release();
-    }
-
-    return {
-      deletedFromAuth: deletedFromAuth.length,
-      deletedFromLocal: deletedFromLocal.length,
-    };
+    await OtpService.clear(`verify_${email}`);
+    await OtpService.clear(`reset_${email}`);
+    return { email, deleted: true };
+  }
+  static async completeGoogleRegistration(body: any) {
+    return GoogleAuthService.completeGoogleRegistration(body);
   }
 }

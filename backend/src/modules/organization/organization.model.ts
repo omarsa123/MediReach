@@ -1,4 +1,5 @@
 import { pool } from "../../config/dbconfig.js";
+import { cancelAppointmentWithRefund, transitionAppointmentStatus } from "../appointment/appointment.service.js";
 
 export interface UpdateOrganizationInput {
   organizationName?: string;
@@ -861,6 +862,26 @@ export class OrganizationModel {
       params,
     );
     return result.rows;
+  }
+
+  static async updateAppointmentStatus(
+    organizerId: string,
+    appointmentId: string,
+    nextStatus: "Confirmed" | "Cancelled",
+  ) {
+    const ownership = await pool.query(
+      `SELECT 1 FROM public."Appointment" a
+       JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
+       JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
+       WHERE a."appointmentId" = $1 AND pa."organizerId" = $2 LIMIT 1`,
+      [appointmentId, organizerId],
+    );
+    if (!ownership.rows.length) return null;
+    if (nextStatus === "Cancelled") {
+      const cancellation = await cancelAppointmentWithRefund(appointmentId, "Organizer", 100);
+      return cancellation.appointment;
+    }
+    return transitionAppointmentStatus(appointmentId, nextStatus);
   }
 
   static async getAssignmentById(organizerId: string, assignmentId: number) {
