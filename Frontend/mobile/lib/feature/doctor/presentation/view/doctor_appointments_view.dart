@@ -9,7 +9,8 @@ import '../../widgets/appointments_tab_bar.dart';
 import '../../widgets/load_error_view.dart';
 import '../cubit/doctor_cubit.dart';
 import '../cubit/doctor_state.dart';
-import 'doctor_appointment_details_view.dart';
+import '../view/doctor_appointment_details_view.dart';
+import '../view/doctor_routes.dart';
 
 class DoctorAppointmentsView extends StatefulWidget {
   const DoctorAppointmentsView({super.key, this.onBack});
@@ -27,16 +28,16 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
   static const _tabs = ['Today', 'Upcoming', 'Completed'];
 
   List<DoctorAppointment> _itemsFor(DoctorState state) => switch (_tabIndex) {
-        0 => state.today,
-        1 => state.upcoming,
-        _ => state.completed,
-      };
+    0 => state.today,
+    1 => state.upcoming,
+    _ => state.completed,
+  };
 
   String get _heading => switch (_tabIndex) {
-        0 => DoctorAppointment.longDate(DateTime.now()),
-        1 => 'Upcoming appointments',
-        _ => 'Completed appointments',
-      };
+    0 => DoctorAppointment.longDate(DateTime.now()),
+    1 => 'Upcoming appointments',
+    _ => 'Completed appointments',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -79,8 +80,10 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
                     ),
                     child: const Text(
                       'Filter',
-                      style:
-                          TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ],
@@ -89,13 +92,15 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
               Expanded(
                 child: BlocBuilder<DoctorCubit, DoctorState>(
                   builder: (context, state) {
-                    if (!state.hasData && state.status == DoctorStatus.failure) {
+                    if (!state.hasData &&
+                        state.status == DoctorStatus.failure) {
                       return LoadErrorView(
                         message: state.message,
                         onRetry: cubit.loadAppointments,
                       );
                     }
-                    if (!state.hasData && state.status != DoctorStatus.success) {
+                    if (!state.hasData &&
+                        state.status != DoctorStatus.success) {
                       return const Center(child: CircularProgressIndicator());
                     }
 
@@ -112,8 +117,9 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
                                   child: Text(
                                     'No appointments here yet',
                                     style: TextStyle(
-                                        fontSize: 14,
-                                        color: AppColors.dashText),
+                                      fontSize: 14,
+                                      color: AppColors.dashText,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -125,14 +131,16 @@ class _DoctorAppointmentsViewState extends State<DoctorAppointmentsView> {
                               separatorBuilder: (_, __) =>
                                   const SizedBox(height: 14),
                               itemBuilder: (context, i) => AppointmentCard(
-                                appointment:
-                                    AppointmentModel.fromAppointment(items[i]),
+                                appointment: AppointmentModel.fromAppointment(
+                                  items[i],
+                                ),
                                 onTap: () => Navigator.push(
                                   context,
                                   MaterialPageRoute(
-                                    builder: (_) => DoctorAppointmentDetailsView(
-                                      appointmentId: items[i].id,
-                                    ),
+                                    builder: (_) =>
+                                        DoctorAppointmentDetailsView(
+                                          appointmentId: items[i].id,
+                                        ),
                                   ),
                                 ),
                               ),
@@ -162,8 +170,11 @@ class _Header extends StatelessWidget {
           onPressed: onBack,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
-          icon: const Icon(Icons.arrow_back,
-              size: 24, color: AppColors.dashAccent),
+          icon: const Icon(
+            Icons.arrow_back,
+            size: 24,
+            color: AppColors.dashAccent,
+          ),
         ),
         const SizedBox(width: 14),
         const Text(
@@ -176,11 +187,14 @@ class _Header extends StatelessWidget {
         ),
         const Spacer(),
         IconButton(
-          onPressed: () {}, // TODO: notifications
+          onPressed: () => DoctorRoutes.notifications(context),   // مكان الـ TODO بتاع الجرس          
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
-          icon: const Icon(Icons.notifications_none,
-              size: 26, color: AppColors.dashAccent),
+          icon: const Icon(
+            Icons.notifications_none,
+            size: 26,
+            color: AppColors.dashAccent,
+          ),
         ),
       ],
     );

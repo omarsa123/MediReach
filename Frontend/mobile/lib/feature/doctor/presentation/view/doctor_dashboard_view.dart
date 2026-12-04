@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:medireach/feature/doctor/presentation/view/doctor_routes.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/appointment_model.dart';
@@ -15,10 +16,10 @@ import '../cubit/doctor_state.dart';
 import 'doctor_appointment_details_view.dart';
 
 class DoctorDashboardView extends StatefulWidget {
-  const DoctorDashboardView({super.key, this.onSeeAll});
-
+const DoctorDashboardView({super.key, this.onSeeAll, this.onMyPatients});
   /// "See all" بتنقل لتاب المواعيد (DoctorMainView بيبعتها)
   final VoidCallback? onSeeAll;
+  final VoidCallback? onMyPatients;
 
   @override
   State<DoctorDashboardView> createState() => _DoctorDashboardViewState();
@@ -58,12 +59,12 @@ class _DoctorDashboardViewState extends State<DoctorDashboardView> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                 children: [
-                  const DashboardHeader(),
+                  DashboardHeader(onBellTap: () => DoctorRoutes.notifications(context)),
                   const SizedBox(height: 24),
                   WelcomeBanner(
                     doctorName: state.profile?.displayName ?? 'Doctor',
-                    imagePath: state.profile?.imageUrl,
-                  ),
+                    imagePath: state.profile?.imageUrl, onBellTap: () => DoctorRoutes.notifications(context)
+                    ),
                   const SizedBox(height: 24),
                   const SectionHeader(title: 'Today’s overview'),
                   const SizedBox(height: 14),
@@ -133,7 +134,7 @@ class _DoctorDashboardViewState extends State<DoctorDashboardView> {
                         child: QuickActionButton(
                           icon: Icons.calendar_today_outlined,
                           label: 'Availability',
-                          onTap: () {}, // TODO: GET/POST /providers/schedules
+                          onTap: () => DoctorRoutes.availability(context),   // Availability
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -141,7 +142,7 @@ class _DoctorDashboardViewState extends State<DoctorDashboardView> {
                         child: QuickActionButton(
                           icon: Icons.people_outline,
                           label: 'My patients',
-                          onTap: () {}, // TODO: محتاج endpoint من الباك اند
+                          onTap: widget.onMyPatients ?? () {}, // TODO: محتاج endpoint من الباك اند
                         ),
                       ),
                     ],

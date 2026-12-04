@@ -3,7 +3,7 @@ import '../../../../core/network/api_exceptions.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../../auth/data/auth_repository.dart';
 
-/// بيكلم endpoints الـ provider (/api/v1/providers/...) بنفس طريقة PatientRemoteDataSource
+/// بيكلم endpoints الـ provider بنفس طريقة PatientRemoteDataSource
 class DoctorRemoteDataSource {
   DoctorRemoteDataSource({
     ApiClient? apiClient,
@@ -63,6 +63,20 @@ class DoctorRemoteDataSource {
     return _map(data['provider'] ?? data);
   }
 
+  // PATCH /api/v1/providers/profile
+  Future<void> updateProviderProfile(Map<String, dynamic> body) async {
+    await _authorized(
+      (token) => _apiClient.patch('/api/v1/providers/profile', token: token, body: body),
+    );
+  }
+
+  // PATCH /api/v1/users/me   (name / phone / address ...)
+  Future<void> updateUser(Map<String, dynamic> body) async {
+    await _authorized(
+      (token) => _apiClient.patch('/api/v1/users/me', token: token, body: body),
+    );
+  }
+
   // GET /api/v1/providers/appointments?status=
   Future<List<Map<String, dynamic>>> getAppointments({String? status}) async {
     final response = await _authorized(
@@ -91,5 +105,22 @@ class DoctorRemoteDataSource {
     );
     final data = _data(response);
     return _map(data['appointment'] ?? data);
+  }
+
+  // GET /api/v1/providers/schedules
+  Future<List<Map<String, dynamic>>> getSchedules() async {
+    final response = await _authorized(
+      (token) => _apiClient.get('/api/v1/providers/schedules', token: token),
+    );
+    final raw = _data(response)['schedules'];
+    if (raw is! List) return const [];
+    return raw.map(_map).toList();
+  }
+
+  // POST /api/v1/providers/schedules
+  Future<void> createSchedule(Map<String, dynamic> body) async {
+    await _authorized(
+      (token) => _apiClient.post('/api/v1/providers/schedules', token: token, body: body),
+    );
   }
 }
