@@ -6,6 +6,10 @@ class DoctorProfile {
     this.specialization,
     this.imageUrl,
     this.verificationStatus,
+    this.experienceYears,
+    this.qualification,
+    this.phone,
+    this.address,
   });
 
   factory DoctorProfile.fromJson(Map<String, dynamic> json) {
@@ -17,6 +21,10 @@ class DoctorProfile {
       specialization: json['specialization']?.toString(),
       imageUrl: (image == null || image.isEmpty) ? null : image,
       verificationStatus: json['verificationStatus']?.toString(),
+      experienceYears: int.tryParse('${json['experienceYears'] ?? ''}'),
+      qualification: json['qualification']?.toString(),
+      phone: json['phone']?.toString(),
+      address: json['address']?.toString(),
     );
   }
 
@@ -25,6 +33,10 @@ class DoctorProfile {
   final String? specialization;
   final String? imageUrl;
   final String? verificationStatus;
+  final int? experienceYears;
+  final String? qualification;
+  final String? phone;
+  final String? address;
 
   String get displayName =>
       providerType == 'Doctor' && !name.toLowerCase().startsWith('dr')

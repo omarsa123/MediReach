@@ -7,6 +7,8 @@ import '../../widgets/filled_action_button.dart';
 import '../../widgets/patient_info_card.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/visit_tile.dart';
+import 'medical_report_view.dart';
+import 'write_prescription_view.dart';
 
 /// شاشة بتاخد المريض جاهز (من الـ constructor). الباك اند مفيهوش endpoint
 /// لتفاصيل المريض لسه، فمفيش Cubit هنا.
@@ -14,13 +16,27 @@ class DoctorPatientDetailsView extends StatelessWidget {
   const DoctorPatientDetailsView({super.key, required this.patient});
 
   final PatientDetailsModel patient;
-
+  
   void _onViewRecords(BuildContext context) {
-    // TODO: navigate to the patient's medical records
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MedicalReportView(
+          patientName: patient.name,
+        ),
+      ),
+    );
   }
 
   void _onWritePrescription(BuildContext context) {
-    // TODO: navigate to write prescription
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WritePrescriptionView(
+          patientName: patient.name,
+        ),
+      ),
+    );
   }
 
   @override
