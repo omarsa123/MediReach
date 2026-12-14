@@ -10,8 +10,10 @@ dayjs.extend(timezone);
 
 /**
  * إعدادات نافذة الشات من البيئة
- * CHAT_POST_END_MINUTES: كم دقيقة يبقى الشات مفتوح بعد انتهاء الموعد (افتراضي 30)
- * CHAT_PRE_START_MINUTES: كم دقيقة قبل الموعد يقدر الدكتور يفتح الشات (افتراضي 15)
+ * CHAT_POST_END_MINUTES: كم دقيقة يبقى الشات مفتوح بعد انتهاء الموعد (افتراضي 1440 = 24 ساعة)
+ *
+ * ملاحظة: الشات يُفتح بمجرد تأكيد الموعد (Confirmed) ولا يُقيَّد بوقت pre-start.
+ * نافذة الفيديو منفصلة وتستخدم VIDEO_PRE_START_MINUTES (افتراضي 10 دقائق).
  */
 const CHAT_POST_END_MINUTES = Number(process.env.CHAT_POST_END_MINUTES) || 1440;
 

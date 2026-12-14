@@ -101,11 +101,19 @@ export const authorizeRoles = (...allowedRoles: string[]) => {
       return;
     }
 
-    const userRole = authUser.role
-      ? String(authUser.role)
-      : (await UserModel.findById(authUser.userId))?.role;
+    const freshUser = authUser.roles
+      ? authUser
+      : await UserModel.findById(authUser.userId);
+    const userRoles: string[] = Array.isArray(freshUser?.roles)
+      ? freshUser.roles.map((value: unknown) => String(value))
+      : freshUser?.role
+        ? [String(freshUser.role)]
+        : [];
+    const matchedRole = allowedRoles.find((allowedRole) =>
+      userRoles.includes(allowedRole),
+    );
 
-    if (!userRole || !allowedRoles.includes(userRole)) {
+    if (!matchedRole) {
       res
         .status(403)
         .json(
@@ -117,7 +125,9 @@ export const authorizeRoles = (...allowedRoles: string[]) => {
       return;
     }
 
-    (req as any).user.role = userRole;
+    // Preserve the legacy primary role and expose the role matched by this route.
+    (req as any).user.roles = userRoles;
+    (req as any).user.activeRole = matchedRole;
     next();
   };
 };

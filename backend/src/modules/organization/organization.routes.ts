@@ -7,6 +7,14 @@ import {
 
 const organizationRouter = Router();
 
+// A provider may create a clinic under the same User account (no second login).
+organizationRouter.post(
+  "/clinic",
+  requireAuth,
+  authorizeRoles("provider"),
+  OrganizationController.createClinicForProvider,
+);
+
 // Profile
 organizationRouter.get(
   "/profile",

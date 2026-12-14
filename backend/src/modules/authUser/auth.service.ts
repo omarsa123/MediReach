@@ -15,7 +15,6 @@ import {
   GoogleAuthService,
   generateLocalTokens,
 } from "./google-auth.service.js";
-import { ProviderModel } from "../provider/provider.model.js";
 
 export { generateLocalTokens };
 
@@ -305,7 +304,46 @@ export class AuthService {
       };
     }
 
-    if (isAwaitingApproval(status, role)) {
+    // Email verification must be completed before checking professional approval.
+    if (!isLoginAllowed(status) && isUnverified(status)) {
+      throw {
+        status: 403,
+        message: "Please verify your email before signing in.",
+        code: "EMAIL_NOT_VERIFIED",
+        data: { email: publicUser.email },
+      };
+    }
+
+    const roles: string[] = Array.isArray((publicUser as any).roles)
+      ? (publicUser as any).roles.map((value: unknown) => String(value).toLowerCase())
+      : [role];
+
+    // Provider approval is independent from a clinic profile attached to the same User.
+    if (roles.includes("provider")) {
+      const providerStatus = normalizeStatus(
+        (publicUser as any).providerVerificationStatus,
+      );
+      if (providerStatus !== "approved") {
+        throw {
+          status: 403,
+          message: providerStatus === "rejected"
+            ? "Your provider profile was rejected by the administrator."
+            : "Your provider profile is awaiting administrator approval.",
+          code: providerStatus === "rejected" ? "PROVIDER_REJECTED" : "PROVIDER_PENDING",
+        };
+      }
+    } else if (roles.includes("organization")) {
+      const organizationStatus = normalizeStatus(
+        (publicUser as any).organizationVerificationStatus,
+      );
+      if (organizationStatus !== "approved") {
+        throw {
+          status: 403,
+          message: "Your organization is awaiting administrator approval.",
+          code: "ORGANIZATION_PENDING",
+        };
+      }
+    } else if (isAwaitingApproval(status, role)) {
       throw {
         status: 403,
         message: "Your account is awaiting administrator approval.",

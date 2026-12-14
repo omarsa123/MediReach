@@ -10,7 +10,7 @@ import utc from "dayjs/plugin/utc.js";
 import timezone from "dayjs/plugin/timezone.js";
 
 /**
- * VIDEO_PRE_START_MINUTES: الدكتور يقدر يفتح الجلسة قبل الموعد بـ (افتراضي 15)
+ * VIDEO_PRE_START_MINUTES: الدكتور يقدر يفتح الجلسة قبل الموعد بـ (افتراضي 10)
  * VIDEO_POST_END_MINUTES: الجلسة تفضل متاحة بعد الانتهاء بـ (افتراضي 30)
  */
 
@@ -30,7 +30,7 @@ function parseAppointmentDateTime(dateVal: any, timeVal: string) {
   return dayjs.tz(`${dateStr} ${time}`, "YYYY-MM-DD HH:mm:ss", "Africa/Cairo");
 }
 const VIDEO_PRE_START_MINUTES =
-  Number(process.env.VIDEO_PRE_START_MINUTES) || 60;
+  Number(process.env.VIDEO_PRE_START_MINUTES ?? 10);
 const VIDEO_POST_END_MINUTES = Number(process.env.VIDEO_POST_END_MINUTES) || 30;
 
 async function loadAppointment(appointmentId: string | number) {

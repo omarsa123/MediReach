@@ -7,9 +7,10 @@ export class RateController {
   static create = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       const user = (req as any).user;
-      const { appointmentId, ratingValue, comment } = req.body;
+      const { appointmentId, ratingValue, rating, comment } = req.body;
+      const resolvedRating = ratingValue ?? rating;
 
-      if (!appointmentId || ratingValue === undefined) {
+      if (!appointmentId || resolvedRating === undefined) {
         res
           .status(400)
           .json(
@@ -24,7 +25,7 @@ export class RateController {
       const rate = await RateModel.create({
         appointmentId: Number(appointmentId),
         patientId: user.userId,
-        ratingValue: Number(ratingValue),
+        ratingValue: Number(resolvedRating),
         comment,
       });
 

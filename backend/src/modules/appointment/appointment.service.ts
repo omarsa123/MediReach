@@ -40,12 +40,28 @@ function addMinutesToTime(startTime: string, minutes: number): string {
 }
 
 function normalizeTime(t: string): string {
-  const parts = t.trim().split(":");
-  const h = String(Number(parts[0] || 0)).padStart(2, "0");
-  const m = String(Number(parts[1] || 0)).padStart(2, "0");
-  const s =
-    parts[2] !== undefined ? String(Number(parts[2])).padStart(2, "0") : "00";
-  return `${h}:${m}:${s}`;
+  const value = String(t || "").trim();
+  const match = value.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) {
+    throw { status: 400, message: "Time must use HH:MM or HH:MM:SS", code: "INVALID_TIME_FORMAT" };
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3] ?? "0");
+  if (hours > 23 || minutes > 59 || seconds > 59) {
+    throw { status: 400, message: "Invalid time value", code: "INVALID_TIME_VALUE" };
+  }
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function validateAppointmentDate(dateStr: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw { status: 400, message: "appointmentDate must use YYYY-MM-DD", code: "INVALID_DATE_FORMAT" };
+  }
+  const parsed = new Date(`${dateStr}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dateStr) {
+    throw { status: 400, message: "appointmentDate is not a valid calendar date", code: "INVALID_DATE" };
+  }
 }
 
 /** أسماء أيام الأسبوع كما تُخزَّن في Schedule */
@@ -71,6 +87,7 @@ function getDayOfWeekName(dateStr: string): string {
  * - التحقق من جدول العمل الخاص بيوم الأسبوع إن وُجد
  */
 export async function bookAppointment(data: BookAppointmentInput) {
+  validateAppointmentDate(data.appointmentDate);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -208,8 +225,9 @@ export async function bookAppointment(data: BookAppointmentInput) {
          AND "dayOfWeek" = $2
          AND "startTime" <= $3::time
          AND "endTime" >= $4::time
+         AND "deliveryMode" = $5
        LIMIT 1`,
-      [row.assignmentId, dayOfWeek, startTime, endTime],
+      [row.assignmentId, dayOfWeek, startTime, endTime, row.deliveryMode],
     );
 
     if (scheduleCheck.rows.length === 0) {
@@ -243,6 +261,12 @@ export async function bookAppointment(data: BookAppointmentInput) {
         code: "SLOT_CONFLICT",
       };
     }
+
+    // Serialize concurrent bookings for the same patient, including bookings with different providers.
+    await client.query(
+      `SELECT 1 FROM public."Patient" WHERE "userId" = $1 FOR UPDATE`,
+      [data.patientId],
+    );
 
     // 4) منع المريض من حجز موعدين متداخلين في نفس الوقت
     const patientConflict = await client.query(
@@ -430,25 +454,31 @@ export async function cancelAppointmentWithRefund(
       [cancelledBy, appointmentId],
     );
 
-    const paymentResult = await client.query(
-      `UPDATE public."Payment"
-       SET "refundAmount" = CASE
-             WHEN $1::numeric IS NULL THEN 0
-             ELSE ROUND(("amount" * $1::numeric / 100), 2)
-           END,
-           "refundStatus" = CASE
-             WHEN $1::numeric IS NULL THEN 'PolicyPending'
-             WHEN $1::numeric > 0 THEN 'Pending'
-             ELSE 'NotRequired'
-           END,
-           "refundRequestedAt" = CASE
-             WHEN $1::numeric > 0 THEN NOW()
-             ELSE NULL
-           END
-       WHERE "appointmentId" = $2 AND "paymentStatus" = 'Paid'
-       RETURNING "paymentId"`,
-      [refundPercent, appointmentId],
+    // The fixed database schema has no refundAmount/refundStatus/refundRequestedAt
+    // columns. Persist only the supported Payment.paymentStatus value. Partial or
+    // policy-pending refunds are returned as an action required by operations.
+    const paidPayment = await client.query(
+      `SELECT "paymentId", "amount", "paymentStatus"
+       FROM public."Payment"
+       WHERE "appointmentId" = $1 AND "paymentStatus" = 'Paid'
+       FOR UPDATE`,
+      [appointmentId],
     );
+
+    let refundStatus: "NotRequired" | "Refunded" | "ManualReviewRequired" = "NotRequired";
+    let refundAmount = 0;
+    if (paidPayment.rows.length > 0) {
+      const amount = Number(paidPayment.rows[0].amount) || 0;
+      if (refundPercent === null) {
+        refundAmount = 0;
+        refundStatus = "ManualReviewRequired";
+      } else if (refundPercent > 0) {
+        // The schema has no refund ledger and this code has no gateway refund
+        // confirmation. Never mark Payment as Refunded before money is returned.
+        refundAmount = Math.round((amount * refundPercent / 100) * 100) / 100;
+        refundStatus = "ManualReviewRequired";
+      }
+    }
 
     await client.query(
       `UPDATE public."ChatSession"
@@ -457,22 +487,15 @@ export async function cancelAppointmentWithRefund(
       [appointmentId],
     );
 
-    const hasPaidPayment = paymentResult.rows.length > 0;
-    const refundStatus = !hasPaidPayment
-      ? "NotRequired"
-      : refundPercent === null
-        ? "PolicyPending"
-        : refundPercent > 0
-          ? "Pending"
-          : "NotRequired";
-
     await client.query("COMMIT");
 
     return {
       appointment: appointmentResult.rows[0],
       refund: {
         percentage: refundPercent,
+        amount: refundAmount,
         status: refundStatus,
+        persistedInDatabase: refundStatus === "NotRequired",
       },
     };
   } catch (error) {

@@ -1,21 +1,10 @@
 import { pool } from "../../config/dbconfig.js";
 
 /**
- * جدول مقترح (نفّذه في Supabase / Postgres):
- *
- * CREATE TABLE IF NOT EXISTS public."VideoRecording" (
- *   "recordingId"   SERIAL PRIMARY KEY,
- *   "appointmentId" INTEGER NOT NULL REFERENCES public."Appointment"("appointmentId"),
- *   "livekitEgressId" TEXT,
- *   "storageUrl"    TEXT,
- *   "status"        TEXT NOT NULL DEFAULT 'processing', -- processing | ready | failed
- *   "rawPayload"    JSONB,
- *   "createdAt"     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
- *   "updatedAt"     TIMESTAMPTZ NOT NULL DEFAULT NOW()
- * );
- *
- * CREATE INDEX IF NOT EXISTS idx_video_recording_appointment
- *   ON public."VideoRecording" ("appointmentId");
+ * Uses the existing public."VideoRecording" table supplied by the project schema.
+ * No schema changes or CREATE TABLE statements are required by this module.
+ * The table's storageUrl is the private Supabase object path; playback URLs are
+ * generated as short-lived signed URLs by StorageService.
  */
 
 export interface CreateVideoRecordingInput {

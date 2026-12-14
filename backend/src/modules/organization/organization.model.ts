@@ -43,6 +43,121 @@ export interface CreateAmbulanceInput {
 }
 
 export class OrganizationModel {
+  /**
+   * Create a clinic profile owned by an already-registered Provider account.
+   * The same User ID is reused; no second Supabase Auth/User account is created.
+   * The clinic is always submitted as Pending for independent admin approval.
+   */
+  static async createClinicForProvider(
+    userId: string,
+    data: {
+      organizationName: string;
+      address: string;
+      licenseDocumentUrl: string;
+      description?: string | null;
+      specialization?: string;
+      latitude?: number | null;
+      longitude?: number | null;
+      logoUrl?: string | null;
+    },
+  ) {
+    const organizationName = data.organizationName?.trim();
+    const address = data.address?.trim();
+    const licenseDocumentUrl = data.licenseDocumentUrl?.trim();
+
+    if (!organizationName || !address || !licenseDocumentUrl) {
+      throw {
+        status: 400,
+        message: "organizationName, address, and licenseDocumentUrl are required",
+        code: "CLINIC_REQUIRED_FIELDS",
+      };
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+
+      const provider = await client.query(
+        `SELECT pr."verificationStatus", u."status"
+         FROM public."Provider" pr
+         JOIN public."User" u ON u."userId" = pr."userId"
+         WHERE pr."userId" = $1
+         FOR UPDATE OF pr, u`,
+        [userId],
+      );
+
+      if (provider.rows.length === 0) {
+        throw {
+          status: 403,
+          message: "Only an existing provider can create a clinic",
+          code: "PROVIDER_PROFILE_REQUIRED",
+        };
+      }
+
+      if (
+        String(provider.rows[0].status).toLowerCase() !== "active" ||
+        String(provider.rows[0].verificationStatus).toLowerCase() !== "approved"
+      ) {
+        throw {
+          status: 403,
+          message: "Your provider account must be active and approved before creating a clinic",
+          code: "PROVIDER_NOT_APPROVED",
+        };
+      }
+
+      const existing = await client.query(
+        `SELECT 1 FROM public."Organization" WHERE "userId" = $1`,
+        [userId],
+      );
+      if (existing.rows.length > 0) {
+        throw {
+          status: 409,
+          message: "An organization profile is already linked to this account",
+          code: "ORGANIZATION_ALREADY_EXISTS",
+        };
+      }
+
+      await client.query(
+        `INSERT INTO public."Organization"
+          ("userId", "organizationName", "organizerType", "description", "address",
+           "latitude", "longitude", "verificationStatus", "licenseDocumentUrl", "logoUrl")
+         VALUES ($1, $2, 'Clinic', $3, $4, $5, $6, 'Pending', $7, $8)`,
+        [
+          userId,
+          organizationName,
+          data.description ?? null,
+          address,
+          data.latitude ?? null,
+          data.longitude ?? null,
+          licenseDocumentUrl,
+          data.logoUrl ?? null,
+        ],
+      );
+
+      await client.query(
+        `INSERT INTO public."Clinic" ("userId", "specialization")
+         VALUES ($1, $2)`,
+        [userId, data.specialization?.trim() || "Other"],
+      );
+
+      // The clinic owner is also a provider in their own clinic.
+      await client.query(
+        `INSERT INTO public."ProviderAssignment"
+          ("providerId", "organizerId", "status")
+         VALUES ($1, $1, 'Approved')`,
+        [userId],
+      );
+
+      await client.query("COMMIT");
+      return this.findOrganizationProfile(userId);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   static async findOrganizationProfile(userId: string) {
     const result = await pool.query(
       `SELECT 

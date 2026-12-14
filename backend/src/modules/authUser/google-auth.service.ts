@@ -3,7 +3,7 @@ import { UserModel } from "../../modules/user/user.model.js";
 import { toPublicUser } from "../../utils/response.utils.js";
 import { pool } from "../../config/dbconfig.js";
 import { supabase } from "../../config/subabase.js";
-import { ProviderModel } from "../provider/provider.model.js";
+import { ProviderProfileRepository } from "../provider/repositories/provider-profile.repository.js";
 
 const getJwtSecret = (): string => {
   const secret = process.env.JWT_SECRET;
@@ -181,7 +181,10 @@ export class GoogleAuthService {
       };
     }
 
-    const role = (user.role || "patient").toString().toLowerCase();
+    const roles: string[] = Array.isArray(user.roles)
+      ? user.roles.map((value: unknown) => String(value).toLowerCase())
+      : [String(user.role || "patient").toLowerCase()];
+    const role = String(user.role || roles[0] || "patient").toLowerCase();
     const currentStatus = normalizeStatus(user.status);
 
     if (["suspended", "banned", "rejected"].includes(currentStatus)) {
@@ -192,13 +195,12 @@ export class GoogleAuthService {
       };
     }
 
-    if (role === "provider" || role === "organization") {
-      const providerProfile =
-        role === "provider"
-          ? await ProviderModel.findProviderProfile(user.userId)
-          : null;
+    if (roles.includes("provider")) {
+      const providerProfile = await ProviderProfileRepository.findProviderProfile(
+        user.userId,
+      );
       const verificationStatus = normalizeStatus(
-        providerProfile?.verificationStatus || currentStatus,
+        providerProfile?.verificationStatus || user.providerVerificationStatus || currentStatus,
       );
 
       if (verificationStatus === "pending" || currentStatus === "pending") {
@@ -217,6 +219,17 @@ export class GoogleAuthService {
           status: 403,
           message: `Access denied. Your account status is ${verificationStatus || currentStatus}.`,
           code: "PROVIDER_ACCESS_DENIED",
+        };
+      }
+    } else if (roles.includes("organization")) {
+      const organizationStatus = normalizeStatus(
+        user.organizationVerificationStatus || currentStatus,
+      );
+      if (organizationStatus !== "approved" || currentStatus !== "active") {
+        throw {
+          status: 403,
+          message: "Your organization is pending admin approval.",
+          code: "ORGANIZATION_PENDING",
         };
       }
     } else if (currentStatus !== "active") {

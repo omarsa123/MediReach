@@ -2,6 +2,49 @@ import { pool } from "../../config/dbconfig.js";
 import bcrypt from "bcrypt";
 import { StorageService } from "../../services/storage.service.js";
 
+function normalizeDatabaseGender(value?: string): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  const key = String(value).trim().toLowerCase().replace(/[ _-]/g, "");
+  const map: Record<string, string> = {
+    female: "Female",
+    male: "Male",
+    other: "Other",
+    prefernottosay: "PreferNotToSay",
+  };
+  const normalized = map[key];
+  if (!normalized) {
+    throw {
+      status: 400,
+      message: "gender must be Female, Male, Other, or PreferNotToSay",
+      code: "INVALID_GENDER",
+    };
+  }
+  return normalized;
+}
+
+function normalizeDatabaseBloodType(value?: string): string {
+  const raw = String(value || "Unknown").trim();
+  const aliases: Record<string, string> = {
+    "A+": "A_Positive", "A-": "A_Negative",
+    "B+": "B_Positive", "B-": "B_Negative",
+    "AB+": "AB_Positive", "AB-": "AB_Negative",
+    "O+": "O_Positive", "O-": "O_Negative",
+  };
+  const normalized = aliases[raw.toUpperCase()] || raw;
+  const allowed = new Set([
+    "A_Positive", "A_Negative", "B_Positive", "B_Negative",
+    "AB_Positive", "AB_Negative", "O_Positive", "O_Negative", "Unknown",
+  ]);
+  if (!allowed.has(normalized)) {
+    throw {
+      status: 400,
+      message: "bloodType must be one of A+, A-, B+, B-, AB+, AB-, O+, O-, Unknown",
+      code: "INVALID_BLOOD_TYPE",
+    };
+  }
+  return normalized;
+}
+
 export type UserRole = "patient" | "provider" | "organization" | "admin";
 
 export interface RegisterInput {
@@ -59,6 +102,28 @@ export class UserModel {
         data.profileImageBase64,
         userId,
       );
+    }
+
+    if (data.role === "organization" && !data.licenseDocumentUrl?.trim()) {
+      throw {
+        status: 400,
+        message: "licenseDocumentUrl is required for organization registration",
+        code: "LICENSE_DOCUMENT_REQUIRED",
+      };
+    }
+
+    if (data.role === "provider" && !profilePictureUrl) {
+      profilePictureUrl =
+        process.env.DEFAULT_PROVIDER_AVATAR_URL ||
+        process.env.DEFAULT_PATIENT_AVATAR_URL ||
+        null;
+    }
+    if (data.role === "provider" && !profilePictureUrl) {
+      throw {
+        status: 400,
+        message: "A provider profile image URL is required by the current database schema",
+        code: "PROVIDER_PROFILE_IMAGE_REQUIRED",
+      };
     }
 
     const client = await pool.connect();
@@ -126,16 +191,24 @@ export class UserModel {
            ON CONFLICT ("userId") DO NOTHING`,
           [
             userId,
-            data.bloodType || "Unknown",
+            normalizeDatabaseBloodType(data.bloodType),
             data.birthDate || null,
-            data.gender || null,
+            normalizeDatabaseGender(data.gender),
             data.allergies || null,
             data.medicalHistory || null,
           ],
         );
         break;
 
-      case "provider":
+      case "provider": {
+        const providerType = data.providerType || "Doctor";
+        const experienceYears = Number(data.experienceYears ?? 0);
+        if (!Number.isInteger(experienceYears) || experienceYears < 0 || experienceYears > 32767) {
+          throw { status: 400, message: "experienceYears must be an integer from 0 to 32767", code: "INVALID_EXPERIENCE_YEARS" };
+        }
+        if (!["Doctor", "Nurse", "Physiotherapist", "LabSpecialist"].includes(providerType)) {
+          throw { status: 400, message: "Invalid providerType", code: "INVALID_PROVIDER_TYPE" };
+        }
         await client.query(
           `INSERT INTO public."Provider"
             ("userId", "providerType", "specialization", "licenseNumber",
@@ -144,7 +217,7 @@ export class UserModel {
            ON CONFLICT ("userId") DO NOTHING`,
           [
             userId,
-            data.providerType || "Doctor",
+            providerType,
             data.specialization || "Other",
             data.licenseNumber || `TEMP-${userId.slice(0, 8)}`,
             data.qualification || null,
@@ -153,8 +226,13 @@ export class UserModel {
           ],
         );
         break;
+      }
 
-      case "organization":
+      case "organization": {
+        const organizerType = data.organizerType || "Clinic";
+        if (!["Clinic", "Hospital", "Lab", "PhysiotherapyCenter"].includes(organizerType)) {
+          throw { status: 400, message: "Invalid organizerType", code: "INVALID_ORGANIZER_TYPE" };
+        }
         await client.query(
           `INSERT INTO public."Organization"
             ("userId", "organizationName", "organizerType", "address",
@@ -165,7 +243,7 @@ export class UserModel {
           [
             userId,
             data.organizationName || "Pending Name",
-            data.organizerType || "Clinic",
+            organizerType,
             data.address || "Pending Address",
             data.licenseDocumentUrl || null,
             data.description || null,
@@ -174,7 +252,36 @@ export class UserModel {
             data.logoUrl ?? null,
           ],
         );
+
+        // The fixed schema models organization subtypes in separate tables.
+        switch (organizerType) {
+          case "Clinic":
+            await client.query(
+              `INSERT INTO public."Clinic" ("userId", "specialization") VALUES ($1, $2)`,
+              [userId, data.specialization || "Other"],
+            );
+            break;
+          case "Hospital":
+            await client.query(
+              `INSERT INTO public."Hospital" ("userId") VALUES ($1)`,
+              [userId],
+            );
+            break;
+          case "Lab":
+            await client.query(
+              `INSERT INTO public."Lab" ("userId") VALUES ($1)`,
+              [userId],
+            );
+            break;
+          case "PhysiotherapyCenter":
+            await client.query(
+              `INSERT INTO public."PhysiotherapyCenter" ("userId") VALUES ($1)`,
+              [userId],
+            );
+            break;
+        }
         break;
+      }
 
       case "admin":
         await client.query(
@@ -201,15 +308,23 @@ export class UserModel {
          u."userId", u."name", u."username", u."email", u."phone",
          u."address", u."profilePictureUrl", u."createdAt", u."status",
          CASE
+           WHEN a."userId" IS NOT NULL THEN 'admin'
            WHEN pr."userId" IS NOT NULL THEN 'provider'
            WHEN o."userId"  IS NOT NULL THEN 'organization'
-           WHEN a."userId"  IS NOT NULL THEN 'admin'
            ELSE 'patient'
          END AS role,
+         ARRAY_REMOVE(ARRAY[
+           CASE WHEN p."userId" IS NOT NULL THEN 'patient' END,
+           CASE WHEN pr."userId" IS NOT NULL THEN 'provider' END,
+           CASE WHEN o."userId" IS NOT NULL THEN 'organization' END,
+           CASE WHEN a."userId" IS NOT NULL THEN 'admin' END
+         ], NULL) AS roles,
          p."bloodType",
          pr."providerType", pr."specialization", pr."licenseNumber",
+         pr."verificationStatus" AS "providerVerificationStatus",
          pr."profilePictureUrl" AS "providerProfilePicture",
-         o."organizationName", o."organizerType"
+         o."organizationName", o."organizerType",
+         o."verificationStatus" AS "organizationVerificationStatus"
        FROM public."User" u
        LEFT JOIN public."Patient"      p  ON p."userId"  = u."userId"
        LEFT JOIN public."Provider"     pr ON pr."userId" = u."userId"

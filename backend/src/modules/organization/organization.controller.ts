@@ -4,6 +4,27 @@ import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
 
 export class OrganizationController {
+  static createClinicForProvider = catchAsync(
+    async (req: Request, res: Response): Promise<void> => {
+      const user = (req as any).user;
+      if (!user?.userId) {
+        res.status(401).json(errorResponse("Not authenticated", "UNAUTHORIZED"));
+        return;
+      }
+
+      const clinic = await OrganizationModel.createClinicForProvider(
+        user.userId,
+        req.body || {},
+      );
+      res.status(201).json(
+        successResponse(
+          { organization: clinic },
+          "Clinic submitted successfully and is awaiting admin approval",
+        ),
+      );
+    },
+  );
+
   static getProfile = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       const user = (req as any).user;

@@ -1,6 +1,55 @@
 import { pool } from "../../config/dbconfig.js";
 import { bookAppointment } from "../appointment/appointment.service.js";
 
+const BLOOD_TYPE_ALIASES: Record<string, string> = {
+  "A+": "A_Positive", "A-": "A_Negative",
+  "B+": "B_Positive", "B-": "B_Negative",
+  "AB+": "AB_Positive", "AB-": "AB_Negative",
+  "O+": "O_Positive", "O-": "O_Negative",
+  "A_POSITIVE": "A_Positive", "A_NEGATIVE": "A_Negative",
+  "B_POSITIVE": "B_Positive", "B_NEGATIVE": "B_Negative",
+  "AB_POSITIVE": "AB_Positive", "AB_NEGATIVE": "AB_Negative",
+  "O_POSITIVE": "O_Positive", "O_NEGATIVE": "O_Negative",
+  "UNKNOWN": "Unknown",
+};
+
+function normalizeGender(value: string): string {
+  const raw = String(value).trim();
+  const key = raw.toLowerCase().replace(/[ _-]/g, "");
+  const map: Record<string, string> = {
+    female: "Female",
+    male: "Male",
+    other: "Other",
+    prefernottosay: "PreferNotToSay",
+  };
+  const normalized = map[key];
+  if (!normalized) {
+    throw {
+      status: 400,
+      message: "gender must be Female, Male, Other, or PreferNotToSay",
+      code: "INVALID_GENDER",
+    };
+  }
+  return normalized;
+}
+
+function normalizeBloodType(value: string): string {
+  const key = String(value).trim().toUpperCase();
+  const normalized = BLOOD_TYPE_ALIASES[key] || value;
+  const allowed = new Set([
+    "A_Positive", "A_Negative", "B_Positive", "B_Negative",
+    "AB_Positive", "AB_Negative", "O_Positive", "O_Negative", "Unknown",
+  ]);
+  if (!allowed.has(normalized)) {
+    throw {
+      status: 400,
+      message: "bloodType must be one of A+, A-, B+, B-, AB+, AB-, O+, O-, Unknown",
+      code: "INVALID_BLOOD_TYPE",
+    };
+  }
+  return normalized;
+}
+
 export interface UpdatePatientInput {
   birthDate?: string;
   gender?: "Female" | "Male" | "Other" | "PreferNotToSay" | string;
@@ -90,6 +139,13 @@ function getDayOfWeekName(dateStr: string): string {
     "Saturday",
   ];
   const d = new Date(`${dateStr}T12:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== dateStr) {
+    throw {
+      status: 400,
+      message: "date is not a valid calendar date",
+      code: "INVALID_DATE",
+    };
+  }
   return names[d.getUTCDay()];
 }
 
@@ -139,11 +195,11 @@ export class PatientModel {
       }
       if (data.gender !== undefined) {
         fields.push(`"gender" = $${idx++}`);
-        values.push(data.gender);
+        values.push(normalizeGender(data.gender));
       }
       if (data.bloodType !== undefined) {
         fields.push(`"bloodType" = $${idx++}`);
-        values.push(data.bloodType);
+        values.push(normalizeBloodType(data.bloodType));
       }
       if (data.allergies !== undefined) {
         fields.push(`"allergies" = $${idx++}`);
@@ -388,11 +444,23 @@ export class PatientModel {
          os."price"
        FROM public."ProviderService" ps
        JOIN public."OrganizerService" os
-         ON os."organizerServiceId" = ps."organizerServiceId" AND os."isActive" = TRUE
+         ON os."organizerServiceId" = ps."organizerServiceId"
+        AND os."organizerId" = ps."organizerId"
+        AND os."isActive" = TRUE
        JOIN public."ProviderAssignment" pa
-         ON pa."assignmentId" = ps."assignmentId" AND pa."status" = 'Approved'
+         ON pa."assignmentId" = ps."assignmentId"
+        AND pa."organizerId" = ps."organizerId"
+        AND pa."status" = 'Approved'
+       JOIN public."Provider" pr
+         ON pr."userId" = pa."providerId" AND pr."verificationStatus" = 'Approved'
+       JOIN public."User" u_provider
+         ON u_provider."userId" = pr."userId" AND u_provider."status" = 'Active'
+       JOIN public."Organization" org
+         ON org."userId" = pa."organizerId" AND org."verificationStatus" = 'Approved'
+       JOIN public."User" u_org
+         ON u_org."userId" = org."userId" AND u_org."status" = 'Active'
        WHERE pa."providerId" = $1
-         AND (os."serviceId" = $2 OR ps."providerServiceId" = $2)
+         AND os."serviceId" = $2
          AND ps."isActive" = TRUE`,
       [providerId, serviceId],
     );
@@ -639,17 +707,4 @@ export class PatientModel {
     return result.rows[0] || null;
   }
 
-  static async cancelAppointment(patientId: string, appointmentId: string) {
-    const result = await pool.query(
-      `UPDATE public."Appointment"
-       SET "status" = 'Cancelled', "cancelledBy" = 'Patient'
-       WHERE "appointmentId" = $1
-         AND "patientId" = $2
-         AND "status" IN ('Pending', 'Confirmed')
-       RETURNING *`,
-      [appointmentId, patientId],
-    );
-
-    return result.rows[0] || null;
-  }
 }

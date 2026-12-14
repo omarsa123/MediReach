@@ -187,7 +187,7 @@ export class AppointmentController {
         : 100;
 
       const cancellation = await cancelAppointmentWithRefund(id, cancelledBy, refundPercent);
-      res.json(successResponse(cancellation, "Appointment cancelled; refund obligation recorded"));
+      res.json(successResponse(cancellation, "Appointment cancelled successfully"));
     },
   );
 }

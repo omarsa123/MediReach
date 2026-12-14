@@ -1,6 +1,13 @@
 import { pool } from "../../config/dbconfig.js";
+import { StorageService } from "../../services/storage.service.js";
 
 export class MedicalModel {
+  private static async withDocumentDownloadUrl<T extends Record<string, any> | null>(row: T): Promise<T> {
+    if (!row || !row.fileUrl || String(row.fileUrl).startsWith("http://") || String(row.fileUrl).startsWith("https://")) return row;
+    const signedUrl = await StorageService.createMedicalDocumentDownloadUrl(String(row.fileUrl));
+    return { ...row, fileUrl: signedUrl } as T;
+  }
+
   // ---------- helpers ----------
   static async getAppointmentParties(appointmentId: number | string) {
     const result = await pool.query(
@@ -27,7 +34,7 @@ export class MedicalModel {
        ORDER BY "uploadedAt" DESC`,
       [patientId],
     );
-    return result.rows;
+    return Promise.all(result.rows.map((row) => this.withDocumentDownloadUrl(row)));
   }
 
   static async getDocument(documentId: number | string, patientId?: string) {
@@ -42,7 +49,7 @@ export class MedicalModel {
        WHERE "documentId" = $1 ${ownerFilter}`,
       params,
     );
-    return result.rows[0] || null;
+    return this.withDocumentDownloadUrl(result.rows[0] || null);
   }
 
   static async canAccessDocument(
@@ -125,7 +132,7 @@ export class MedicalModel {
         data.description ?? null,
       ],
     );
-    return result.rows[0];
+    return this.withDocumentDownloadUrl(result.rows[0]);
   }
 
   static async updateDocument(
@@ -186,7 +193,7 @@ export class MedicalModel {
        RETURNING *`,
       values,
     );
-    return result.rows[0] || null;
+    return this.withDocumentDownloadUrl(result.rows[0] || null);
   }
 
   static async deleteDocument(documentId: number | string, patientId: string) {
@@ -363,7 +370,7 @@ export class MedicalModel {
   // ---------- Recording ----------
   static async getRecordingByAppointment(appointmentId: number | string) {
     const result = await pool.query(
-      `SELECT * FROM public."Recording" WHERE "appointmentId" = $1`,
+      `SELECT * FROM public."VideoRecording" WHERE "appointmentId" = $1`,
       [appointmentId],
     );
     return result.rows[0] || null;
@@ -414,8 +421,8 @@ export class MedicalModel {
     }
 
     const result = await pool.query(
-      `INSERT INTO public."Recording"
-         ("appointmentId", "fileUrl", "durationSeconds")
+      `INSERT INTO public."VideoRecording"
+         ("appointmentId", "storageUrl", "durationSeconds")
        VALUES ($1, $2, $3)
        RETURNING *`,
       [data.appointmentId, data.fileUrl, data.durationSeconds ?? null],

@@ -33,7 +33,7 @@ export class RateModel {
     ratingValue: number;
     comment?: string | null;
   }) {
-    if (data.ratingValue < 1 || data.ratingValue > 5) {
+    if (!Number.isInteger(data.ratingValue) || data.ratingValue < 1 || data.ratingValue > 5) {
       throw {
         status: 400,
         message: "ratingValue must be between 1 and 5",
@@ -120,7 +120,7 @@ export class RateModel {
     const values: unknown[] = [];
     let idx = 1;
     if (data.ratingValue !== undefined) {
-      if (data.ratingValue < 1 || data.ratingValue > 5) {
+      if (!Number.isInteger(data.ratingValue) || data.ratingValue < 1 || data.ratingValue > 5) {
         throw {
           status: 400,
           message: "ratingValue must be between 1 and 5",

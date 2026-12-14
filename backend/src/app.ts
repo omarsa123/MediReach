@@ -31,11 +31,26 @@ import { videoRouter } from "./modules/video/video.routes.js";
 import { RecordingRetentionService } from "./services/recording-retention.service.js";
 
 const app = express();
+// Configure the trusted reverse-proxy hop count for correct client IP detection.
+// Set TRUST_PROXY_HOPS=0 when the server is not behind a reverse proxy.
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 1);
+if (Number.isInteger(trustProxyHops) && trustProxyHops >= 0) {
+  app.set("trust proxy", trustProxyHops);
+}
 const server = http.createServer(app);
 
-// تهيئة Socket.io وربطه بالـ server
-// تهيئة Socket.io وربطه بالـ server مع الالتزام بنفس سياسة الـ CORS
-// تهيئة Socket.io وربطه بالـ server بالشكل الصحيح
+const PORT = Number(process.env.PORT) || 3000;
+
+// ---------- Global middleware ----------
+app.use(helmet());
+
+// Must be declared before Socket.IO and CORS middleware use it.
+const allowedOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+// تهيئة Socket.io وربطه بالـ server مع نفس سياسة الـ CORS
 const io = new Server(server, {
   cors: {
     origin: (origin, callback) => {
@@ -47,22 +62,13 @@ const io = new Server(server, {
       if (allowedOrigins.includes(origin)) return callback(null, true);
       return callback(new Error("CORS origin not allowed"));
     },
-    methods: ["GET", "POST"], // نقلناها هنا جوه الـ cors object
+    methods: ["GET", "POST"],
     credentials: true,
   },
 });
 
 // تشغيل إعدادات السوكيت للشات
 setupChatSocket(io);
-
-const PORT = Number(process.env.PORT) || 3000;
-
-// ---------- Global middleware ----------
-app.use(helmet());
-const allowedOrigins = (process.env.CORS_ORIGINS || "")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
 
 app.use(
   cors({
