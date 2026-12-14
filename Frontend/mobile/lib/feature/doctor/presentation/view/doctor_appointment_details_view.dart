@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:medireach/feature/doctor/presentation/view/doctor_routes.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/appointment_status.dart';
 import '../../data/models/doctor_appointment.dart';
 import '../../widgets/detail_info_row.dart';
 import '../../widgets/filled_action_button.dart';
+import '../../widgets/outlined_action_button.dart';
 import '../../widgets/patient_info_card.dart';
 import '../../widgets/status_chip.dart';
 import '../cubit/doctor_cubit.dart';
@@ -18,7 +20,8 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
 
   final String appointmentId;
 
-  Future<void> _change(
+  /// بيغير حالة الموعد. بيرجّع true لو نجح، وبيعرض الخطأ في SnackBar لو فشل.
+  Future<bool> _change(
     BuildContext context,
     AppointmentStatus next, {
     bool popAfter = false,
@@ -26,13 +29,14 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
     final error = await context
         .read<DoctorCubit>()
         .updateAppointmentStatus(appointmentId, next);
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
 
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
-      return;
+      return false;
     }
     if (popAfter) Navigator.maybePop(context);
+    return true;
   }
 
   Future<void> _confirmDecline(BuildContext context) async {
@@ -40,7 +44,8 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Decline this appointment?'),
-        content: const Text('The patient will be notified that it was cancelled.'),
+        content:
+            const Text('The patient will be notified that it was cancelled.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -57,6 +62,26 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
     if (ok == true && context.mounted) {
       await _change(context, AppointmentStatus.cancelled, popAfter: true);
     }
+  }
+
+  /// بيحوّل الموعد لـ InProgress، ولو نجح بيفتح مكالمة الفيديو.
+  /// لما الدكتور ينهي المكالمة الموعد بيتحول لـ Completed.
+  Future<void> _startConsultation(
+    BuildContext context,
+    DoctorAppointment appointment,
+  ) async {
+    final started = await _change(context, AppointmentStatus.inProgress);
+    if (!started || !context.mounted) return;
+
+    DoctorRoutes.videoConsultation(
+      context,
+      patientName: appointment.patientName,
+      onEnd: () {
+        if (context.mounted) {
+          _change(context, AppointmentStatus.completed);
+        }
+      },
+    );
   }
 
   @override
@@ -132,11 +157,50 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
                   busy: busy,
                   onAccept: () => _change(context, AppointmentStatus.confirmed),
                   onDecline: () => _confirmDecline(context),
-                  onStart: () => _change(context, AppointmentStatus.inProgress),
-                  // TODO: افتحي VideoCallView بعد ما تبدأ
+                  onStart: () => _startConsultation(context, a),
                   onComplete: () =>
                       _change(context, AppointmentStatus.completed),
                 ),
+
+                // شات / روشتة / تقرير (مخفيين لو الموعد اتلغى)
+                if (a.status != AppointmentStatus.cancelled) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedActionButton(
+                          label: 'Chat',
+                          icon: Icons.chat_bubble_outline,
+                          onTap: () =>
+                              DoctorRoutes.chat(context, name: a.patientName),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedActionButton(
+                          label: 'Prescription',
+                          icon: Icons.medication_outlined,
+                          onTap: () => DoctorRoutes.prescription(
+                            context,
+                            patientName: a.patientName,
+                            appointmentId: a.id,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedActionButton(
+                    label: 'Medical report',
+                    icon: Icons.description_outlined,
+                    onTap: () => DoctorRoutes.medicalReport(
+                      context,
+                      patientName: a.patientName,
+                      appointmentId: a.id,
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 20),
                 const Divider(height: 1, color: AppColors.dashNavBorder),
                 const SizedBox(height: 20),
@@ -289,7 +353,7 @@ class _Header extends StatelessWidget {
         ),
         const Spacer(),
         IconButton(
-          onPressed: () {}, // TODO: notifications
+          onPressed: () => DoctorRoutes.notifications(context),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
           icon: const Icon(Icons.notifications_none,
