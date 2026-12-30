@@ -9,41 +9,32 @@ class DoctorSettingsState extends Equatable {
     this.status = SettingsStatus.initial,
     this.message,
     this.schedules = const [],
+    this.assignments = const [],
     this.saving = false,
   });
 
   final SettingsStatus status;
   final String? message;
   final List<DoctorSchedule> schedules;
+  final List<ProviderAssignment> assignments; // الجهات المعتمدة من الباك اند
   final bool saving;
 
   DoctorSettingsState copyWith({
     SettingsStatus? status,
     String? message,
     List<DoctorSchedule>? schedules,
+    List<ProviderAssignment>? assignments,
     bool? saving,
   }) {
     return DoctorSettingsState(
       status: status ?? this.status,
       message: message,
       schedules: schedules ?? this.schedules,
+      assignments: assignments ?? this.assignments,
       saving: saving ?? this.saving,
     );
   }
 
-  /// الجهات المعتمدة (بتتجاب من الجداول الموجودة)
-  List<ProviderAssignment> get assignments {
-    final seen = <int>{};
-    return [
-      for (final s in schedules)
-        if (seen.add(s.assignmentId))
-          ProviderAssignment(
-            assignmentId: s.assignmentId,
-            organizationName: s.organizationName,
-          ),
-    ];
-  }
-
   @override
-  List<Object?> get props => [status, message, schedules, saving];
+  List<Object?> get props => [status, message, schedules, assignments, saving];
 }

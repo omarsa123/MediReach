@@ -6,16 +6,17 @@ import '../../widgets/conversation_tile.dart';
 import '../../widgets/screen_header.dart';
 import 'doctor_routes.dart';
 
-/// تاب Messages: قايمة المحادثات، وكل واحدة بتفتح شاشة الشات (ChatView)
+/// تاب Messages: الشات في الباك اند مربوط بالموعد، فكل محادثة هنا = موعد.
+/// القايمة بتتبني من مواعيد الدكتور (DoctorMainView) وكل واحدة بتفتح ChatView.
 class DoctorMessagesView extends StatefulWidget {
   const DoctorMessagesView({
     super.key,
+    required this.conversations,
     this.onBack,
-    this.conversations = ConversationPreview.samples, // TODO: من الـ API
   });
 
-  final VoidCallback? onBack;
   final List<ConversationPreview> conversations;
+  final VoidCallback? onBack;
 
   @override
   State<DoctorMessagesView> createState() => _DoctorMessagesViewState();
@@ -28,10 +29,7 @@ class _DoctorMessagesViewState extends State<DoctorMessagesView> {
   Widget build(BuildContext context) {
     final q = _query.trim().toLowerCase();
     final items = widget.conversations
-        .where((c) =>
-            q.isEmpty ||
-            c.name.toLowerCase().contains(q) ||
-            c.lastMessage.toLowerCase().contains(q))
+        .where((c) => q.isEmpty || c.name.toLowerCase().contains(q))
         .toList();
 
     return Scaffold(
@@ -52,12 +50,8 @@ class _DoctorMessagesViewState extends State<DoctorMessagesView> {
                 style: const TextStyle(fontSize: 13),
                 decoration: InputDecoration(
                   hintText: 'Search messages...',
-                  hintStyle:
-                      const TextStyle(fontSize: 13, color: AppColors.dashText),
-                  prefixIcon: const Icon(Icons.search,
-                      size: 20, color: AppColors.dashText),
-                  suffixIcon: const Icon(Icons.tune,
-                      size: 20, color: AppColors.dashValue),
+                  hintStyle: const TextStyle(fontSize: 13, color: AppColors.dashText),
+                  prefixIcon: const Icon(Icons.search, size: 20, color: AppColors.dashText),
                   filled: true,
                   fillColor: AppColors.dashStatBg,
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
@@ -75,16 +69,18 @@ class _DoctorMessagesViewState extends State<DoctorMessagesView> {
               Expanded(
                 child: items.isEmpty
                     ? const Center(
-                        child: Text('No conversations found',
-                            style: TextStyle(
-                                fontSize: 14, color: AppColors.dashText)),
+                        child: Text('No conversations yet',
+                            style: TextStyle(fontSize: 14, color: AppColors.dashText)),
                       )
                     : ListView.builder(
                         itemCount: items.length,
                         itemBuilder: (_, i) => ConversationTile(
                           conversation: items[i],
-                          onTap: () =>
-                              DoctorRoutes.chat(context, name: items[i].name),
+                          onTap: () => DoctorRoutes.chat(
+                            context,
+                            name: items[i].name,
+                            appointmentId: items[i].id,
+                          ),
                         ),
                       ),
               ),

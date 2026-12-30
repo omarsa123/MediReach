@@ -4,7 +4,10 @@ import 'package:medireach/feature/doctor/presentation/view/doctor_routes.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/appointment_status.dart';
+import '../../data/models/appointment_extras.dart';
+import '../../data/models/api_dates.dart';
 import '../../data/models/doctor_appointment.dart';
+import '../../data/repositories/doctor_repository.dart';
 import '../../widgets/detail_info_row.dart';
 import '../../widgets/filled_action_button.dart';
 import '../../widgets/outlined_action_button.dart';
@@ -12,6 +15,8 @@ import '../../widgets/patient_info_card.dart';
 import '../../widgets/status_chip.dart';
 import '../cubit/doctor_cubit.dart';
 import '../cubit/doctor_state.dart';
+import '../cubit/load_cubit.dart';
+import '../cubit/load_state.dart';
 
 /// بتاخد الـ id بس وبتقرا الموعد من الـ Cubit، عشان الحالة تتحدث قدامك
 /// لما تدوسي Accept / Decline / Start من غير ما نعيد فتح الشاشة.
@@ -86,6 +91,16 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // بيجيب بيانات المريض الزيادة (عمر / إيميل / حساسية...) من GET providers/appointments/:id
+    return BlocProvider<LoadCubit<AppointmentExtras>>(
+      create: (_) => LoadCubit<AppointmentExtras>(
+          () => DoctorRepository().getAppointmentExtras(appointmentId))
+        ..load(),
+      child: _buildScaffold(context),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
@@ -96,6 +111,9 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
               return const Center(child: Text('Appointment not found'));
             }
             final busy = state.updatingId == a.id;
+            final extras = context
+                .select<LoadCubit<AppointmentExtras>, AppointmentExtras?>(
+                    (c) => c.state.data);
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
@@ -105,6 +123,7 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
                 PatientInfoCard(
                   name: a.patientName,
                   gender: a.patientGender,
+                  age: extras?.age,
                   bloodType: a.patientBloodType,
                   patientCode: a.patientCode,
                 ),
@@ -141,6 +160,22 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
                     icon: Icons.location_on_outlined,
                     label: 'Visit address',
                     value: a.visitAddress!,
+                  ),
+                ],
+                if (extras?.email != null) ...[
+                  const SizedBox(height: 26),
+                  DetailInfoRow(
+                    icon: Icons.mail_outline,
+                    label: 'Patient email',
+                    value: extras!.email!,
+                  ),
+                ],
+                if (extras?.birthDate != null) ...[
+                  const SizedBox(height: 26),
+                  DetailInfoRow(
+                    icon: Icons.cake_outlined,
+                    label: 'Date of birth',
+                    value: formatDay(extras!.birthDate!),
                   ),
                 ],
                 if (a.patientPhone != null) ...[
@@ -197,6 +232,7 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
                       context,
                       patientName: a.patientName,
                       appointmentId: a.id,
+                      patientId: a.patientId,
                     ),
                   ),
                 ],
@@ -208,6 +244,14 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
                   title: 'Reason for visit',
                   body: a.visitNotes ?? 'No reason provided',
                 ),
+                if (extras?.medicalHistory != null) ...[
+                  const SizedBox(height: 20),
+                  _InfoSection(title: 'Medical history', body: extras!.medicalHistory!),
+                ],
+                if (extras?.allergies != null) ...[
+                  const SizedBox(height: 20),
+                  _InfoSection(title: 'Allergies', body: extras!.allergies!),
+                ],
               ],
             );
           },
