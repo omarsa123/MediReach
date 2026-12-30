@@ -3,7 +3,7 @@ import '../../../../core/network/api_exceptions.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../../auth/data/auth_repository.dart';
 
-/// بيكلم endpoints الـ provider بنفس طريقة PatientRemoteDataSource
+/// بيكلم endpoints الدكتور في الباك اند بنفس طريقة PatientRemoteDataSource
 class DoctorRemoteDataSource {
   DoctorRemoteDataSource({
     ApiClient? apiClient,
@@ -54,73 +54,136 @@ class DoctorRemoteDataSource {
     return value is Map ? Map<String, dynamic>.from(value) : root;
   }
 
-  // GET /api/v1/providers/profile
+  /// بيجيب قايمة بالمفتاح، ولو المفتاح مش موجود بياخد أول قايمة في الرد
+  List<Map<String, dynamic>> _list(Map<String, dynamic> data, String key) {
+    dynamic raw = data[key];
+    if (raw is! List) {
+      for (final v in data.values) {
+        if (v is List) {
+          raw = v;
+          break;
+        }
+      }
+    }
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  // ───────────── البروفايل ─────────────
+
   Future<Map<String, dynamic>> getProfile() async {
-    final response = await _authorized(
-      (token) => _apiClient.get('/api/v1/providers/profile', token: token),
-    );
-    final data = _data(response);
-    return _map(data['provider'] ?? data);
+    final r = await _authorized((t) => _apiClient.get('/api/v1/providers/profile', token: t));
+    final d = _data(r);
+    return _map(d['provider'] ?? d);
   }
 
-  // PATCH /api/v1/providers/profile
   Future<void> updateProviderProfile(Map<String, dynamic> body) async {
-    await _authorized(
-      (token) => _apiClient.patch('/api/v1/providers/profile', token: token, body: body),
-    );
+    await _authorized((t) => _apiClient.patch('/api/v1/providers/profile', token: t, body: body));
   }
 
-  // PATCH /api/v1/users/me   (name / phone / address ...)
   Future<void> updateUser(Map<String, dynamic> body) async {
-    await _authorized(
-      (token) => _apiClient.patch('/api/v1/users/me', token: token, body: body),
-    );
+    await _authorized((t) => _apiClient.patch('/api/v1/users/me', token: t, body: body));
   }
 
-  // GET /api/v1/providers/appointments?status=
+  // ───────────── الداشبورد والمرضى ─────────────
+
+  Future<Map<String, dynamic>> getDashboard() async {
+    final r = await _authorized((t) => _apiClient.get('/api/v1/providers/dashboard', token: t));
+    final d = _data(r);
+    return _map(d['dashboard'] ?? d);
+  }
+
+  Future<List<Map<String, dynamic>>> getPatients() async {
+    final r = await _authorized((t) => _apiClient.get('/api/v1/providers/patients', token: t));
+    return _list(_data(r), 'patients');
+  }
+
+  Future<Map<String, dynamic>> getPatient(String patientId) async {
+    final r = await _authorized((t) => _apiClient.get('/api/v1/providers/patients/$patientId', token: t));
+    final d = _data(r);
+    return _map(d['patient'] ?? d);
+  }
+
+  // ───────────── المواعيد ─────────────
+
   Future<List<Map<String, dynamic>>> getAppointments({String? status}) async {
-    final response = await _authorized(
-      (token) => _apiClient.get(
-        '/api/v1/providers/appointments',
-        token: token,
-        queryParameters: status == null ? null : {'status': status},
-      ),
-    );
-    final raw = _data(response)['appointments'];
-    if (raw is! List) return const [];
-    return raw.map(_map).toList();
+    final r = await _authorized((t) => _apiClient.get(
+          '/api/v1/providers/appointments',
+          token: t,
+          queryParameters: status == null ? null : {'status': status},
+        ));
+    return _list(_data(r), 'appointments');
   }
 
-  // PATCH /api/v1/providers/appointments/:id/status   body: { "status": "Confirmed" }
-  Future<Map<String, dynamic>> updateAppointmentStatus(
-    String appointmentId,
-    String status,
-  ) async {
-    final response = await _authorized(
-      (token) => _apiClient.patch(
-        '/api/v1/providers/appointments/$appointmentId/status',
-        token: token,
-        body: {'status': status},
-      ),
-    );
-    final data = _data(response);
-    return _map(data['appointment'] ?? data);
+  Future<Map<String, dynamic>> getAppointment(String appointmentId) async {
+    final r = await _authorized(
+        (t) => _apiClient.get('/api/v1/providers/appointments/$appointmentId', token: t));
+    final d = _data(r);
+    return _map(d['appointment'] ?? d);
   }
 
-  // GET /api/v1/providers/schedules
+  Future<Map<String, dynamic>> updateAppointmentStatus(String appointmentId, String status) async {
+    final r = await _authorized((t) => _apiClient.patch(
+          '/api/v1/providers/appointments/$appointmentId/status',
+          token: t,
+          body: {'status': status},
+        ));
+    final d = _data(r);
+    return _map(d['appointment'] ?? d);
+  }
+
+  // ───────────── الجداول والجهات ─────────────
+
+  Future<List<Map<String, dynamic>>> getAssignments() async {
+    final r = await _authorized((t) => _apiClient.get('/api/v1/providers/assignments', token: t));
+    return _list(_data(r), 'assignments');
+  }
+
   Future<List<Map<String, dynamic>>> getSchedules() async {
-    final response = await _authorized(
-      (token) => _apiClient.get('/api/v1/providers/schedules', token: token),
-    );
-    final raw = _data(response)['schedules'];
-    if (raw is! List) return const [];
-    return raw.map(_map).toList();
+    final r = await _authorized((t) => _apiClient.get('/api/v1/providers/schedules', token: t));
+    return _list(_data(r), 'schedules');
   }
 
-  // POST /api/v1/providers/schedules
   Future<void> createSchedule(Map<String, dynamic> body) async {
-    await _authorized(
-      (token) => _apiClient.post('/api/v1/providers/schedules', token: token, body: body),
-    );
+    await _authorized((t) => _apiClient.post('/api/v1/providers/schedules', token: t, body: body));
+  }
+
+  Future<void> updateSchedule(String scheduleId, Map<String, dynamic> body) async {
+    await _authorized((t) => _apiClient.patch('/api/v1/providers/schedules/$scheduleId', token: t, body: body));
+  }
+
+  /// محتاج method اسمها delete في ApiClient (الـ snippet في README)
+  Future<void> deleteSchedule(String scheduleId) async {
+    await _authorized((t) => _apiClient.delete('/api/v1/providers/schedules/$scheduleId', token: t));
+  }
+
+  // ───────────── الروشتة والتقرير ─────────────
+
+  Future<void> createPrescription(Map<String, dynamic> body) async {
+    await _authorized((t) => _apiClient.post('/api/v1/providers/prescriptions', token: t, body: body));
+  }
+
+  Future<void> createMedicalNote(Map<String, dynamic> body) async {
+    await _authorized((t) => _apiClient.post('/api/v1/providers/medical-notes', token: t, body: body));
+  }
+
+  // ───────────── الإشعارات والمدفوعات ─────────────
+
+  Future<List<Map<String, dynamic>>> getNotifications() async {
+    final r = await _authorized((t) => _apiClient.get('/api/v1/notifications', token: t));
+    return _list(_data(r), 'notifications');
+  }
+
+  Future<void> markNotificationRead(String id) async {
+    await _authorized((t) => _apiClient.patch('/api/v1/notifications/$id/read', token: t));
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    await _authorized((t) => _apiClient.patch('/api/v1/notifications/read-all', token: t));
+  }
+
+  Future<List<Map<String, dynamic>>> getProviderPayments() async {
+    final r = await _authorized((t) => _apiClient.get('/api/v1/payments/provider', token: t));
+    return _list(_data(r), 'payments');
   }
 }

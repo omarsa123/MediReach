@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:medireach/feature/auth/presentation/cubit/auth_cubit.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../data/models/dashboard_stats.dart';
 import '../../data/models/doctor_profile.dart';
 import '../../widgets/overview_card.dart';
 import '../../widgets/profile_menu_tile.dart';
@@ -12,9 +13,10 @@ import 'doctor_routes.dart';
 
 /// تاب Profile بتاع الدكتور: بياناته + الدخول لباقي الشاشات + تسجيل الخروج
 class DoctorProfileView extends StatelessWidget {
-  const DoctorProfileView({super.key, this.profile});
+  const DoctorProfileView({super.key, this.profile, this.stats});
 
   final DoctorProfile? profile;
+  final DashboardStats? stats; // من GET providers/dashboard
 
   Future<void> _signOut(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -81,10 +83,10 @@ class DoctorProfileView extends StatelessWidget {
             const SizedBox(height: 20),
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: OverviewCard(
                     icon: Icons.people_outline,
-                    value: '—', // TODO: محتاج حقل من الباك اند
+                    value: stats == null ? '—' : '${stats!.patientCount}',
                     label: 'Patients',
                   ),
                 ),
@@ -97,10 +99,10 @@ class DoctorProfileView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: OverviewCard(
                     icon: Icons.star_border,
-                    value: '—', // TODO: محتاج حقل من الباك اند
+                    value: stats?.ratingLabel ?? '—',
                     label: 'Rating',
                   ),
                 ),

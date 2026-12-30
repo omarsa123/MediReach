@@ -48,6 +48,32 @@ class _ManageAvailabilityViewState extends State<ManageAvailabilityView> {
 
   int _minutes(TimeOfDay t) => t.hour * 60 + t.minute;
 
+  Future<void> _run(Future<String?> action) async {
+    final error = await action;
+    if (!mounted || error == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+  }
+
+  Future<void> _confirmDelete(DoctorSchedule s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this schedule?'),
+        content: Text('${s.dayOfWeek} · ${s.startTime} – ${s.endTime}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: AppColors.dashDanger)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      await _run(context.read<DoctorSettingsCubit>().deleteSchedule(s.id));
+    }
+  }
+
   Future<void> _save(int assignmentId) async {
     final messenger = ScaffoldMessenger.of(context);
 
@@ -90,7 +116,7 @@ class _ManageAvailabilityViewState extends State<ManageAvailabilityView> {
       body: SafeArea(
         child: BlocBuilder<DoctorSettingsCubit, DoctorSettingsState>(
           builder: (context, state) {
-            final assignments = state.assignments;
+            final assignments = state.assignments; // الجهات المعتمدة من الباك اند
             final assignmentId = assignments.any((a) => a.assignmentId == _assignmentId)
                 ? _assignmentId
                 : (assignments.isEmpty ? null : assignments.first.assignmentId);
@@ -119,7 +145,7 @@ class _ManageAvailabilityViewState extends State<ManageAvailabilityView> {
                             text: state.message ?? 'Could not load your schedule',
                             actionLabel: 'Retry',
                             onAction: () =>
-                                context.read<DoctorSettingsCubit>().loadSchedules(),
+                                context.read<DoctorSettingsCubit>().load(),
                           )
                         else if (assignments.isEmpty)
                           const _Note(
@@ -129,7 +155,14 @@ class _ManageAvailabilityViewState extends State<ManageAvailabilityView> {
                         if (state.schedules.isNotEmpty) ...[
                           const _SectionTitle('Current schedule'),
                           const SizedBox(height: 10),
-                          for (final s in state.schedules) _ScheduleRow(schedule: s),
+                          for (final s in state.schedules)
+                            _ScheduleRow(
+                              schedule: s,
+                              busy: state.saving,
+                              onToggle: (v) => _run(
+                                  context.read<DoctorSettingsCubit>().setScheduleActive(s.id, v)),
+                              onDelete: () => _confirmDelete(s),
+                            ),
                           const SizedBox(height: 20),
                         ],
                         const _SectionTitle('Add working days'),
@@ -272,15 +305,24 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _ScheduleRow extends StatelessWidget {
-  const _ScheduleRow({required this.schedule});
+  const _ScheduleRow({
+    required this.schedule,
+    required this.busy,
+    required this.onToggle,
+    required this.onDelete,
+  });
+
   final DoctorSchedule schedule;
+  final bool busy;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final s = schedule;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       decoration: BoxDecoration(
         color: AppColors.dashStatBg,
         borderRadius: BorderRadius.circular(8),
@@ -306,9 +348,15 @@ class _ScheduleRow extends StatelessWidget {
               ],
             ),
           ),
-          if (!s.isActive)
-            const Text('Inactive',
-                style: TextStyle(fontSize: 11, color: AppColors.dashMuted)),
+          Switch(
+            value: s.isActive,
+            activeColor: AppColors.dashAccent,
+            onChanged: busy ? null : onToggle,
+          ),
+          IconButton(
+            onPressed: busy ? null : onDelete,
+            icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.dashDanger),
+          ),
         ],
       ),
     );

@@ -49,7 +49,6 @@ class DoctorSchedule extends Equatable {
         _ => mode,
       };
 
-  /// هل الطلب ده نفس الصف (عشان منكررش نفس الجدول)
   bool matches(Map<String, dynamic> request) =>
       assignmentId == request['assignmentId'] &&
       dayOfWeek == request['dayOfWeek'] &&
@@ -61,14 +60,26 @@ class DoctorSchedule extends Equatable {
   List<Object?> get props => [id, assignmentId, dayOfWeek, startTime, endTime, deliveryMode, isActive, organizationName];
 }
 
-/// الجهة (organization) المعتمدة للدكتور. الباك اند مفيهوش endpoint ليها،
-/// فبنجيبها من الجداول اللي اتعملت قبل كده.
+/// الجهة المعتمدة من GET /api/v1/providers/assignments
 class ProviderAssignment extends Equatable {
-  const ProviderAssignment({required this.assignmentId, required this.organizationName});
+  const ProviderAssignment({
+    required this.assignmentId,
+    required this.organizationName,
+    required this.status,
+  });
+
+  factory ProviderAssignment.fromJson(Map<String, dynamic> j) => ProviderAssignment(
+        assignmentId: int.tryParse('${j['assignmentId']}') ?? 0,
+        organizationName: (j['organizationName'] ?? '').toString(),
+        status: (j['status'] ?? '').toString(),
+      );
 
   final int assignmentId;
   final String organizationName;
+  final String status; // Approved / Pending ...
+
+  bool get isApproved => status.toLowerCase() == 'approved';
 
   @override
-  List<Object?> get props => [assignmentId, organizationName];
+  List<Object?> get props => [assignmentId, organizationName, status];
 }

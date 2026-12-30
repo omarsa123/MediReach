@@ -1,41 +1,79 @@
 import 'package:flutter/material.dart';
-import 'package:medireach/feature/doctor/widgets/screen_header.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/constants/app_colors.dart';
 import '../../data/models/patient_details_model.dart';
+import '../../data/repositories/doctor_repository.dart';
 import '../../widgets/detail_info_row.dart';
 import '../../widgets/filled_action_button.dart';
+import '../../widgets/load_error_view.dart';
 import '../../widgets/patient_info_card.dart';
+import '../../widgets/screen_header.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/visit_tile.dart';
-import 'medical_report_view.dart';
-import 'write_prescription_view.dart';
+import '../cubit/load_cubit.dart';
+import '../cubit/load_state.dart';
+import 'doctor_routes.dart';
 
-/// شاشة بتاخد المريض جاهز (من الـ constructor). الباك اند مفيهوش endpoint
-/// لتفاصيل المريض لسه، فمفيش Cubit هنا.
+/// بتحمّل بيانات المريض من الباك اند بالـ id وبتعرضها
+class DoctorPatientLoader extends StatelessWidget {
+  const DoctorPatientLoader({super.key, required this.patientId});
+
+  final String patientId;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => LoadCubit<PatientDetailsModel>(
+          () => DoctorRepository().getPatient(patientId))
+        ..load(),
+      child: BlocBuilder<LoadCubit<PatientDetailsModel>, LoadState<PatientDetailsModel>>(
+        builder: (context, state) {
+          final patient = state.data;
+          if (patient != null) return DoctorPatientDetailsView(patient: patient);
+
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: SafeArea(
+              child: state.status == LoadStatus.failure
+                  ? LoadErrorView(
+                      message: state.message,
+                      onRetry: context.read<LoadCubit<PatientDetailsModel>>().load,
+                    )
+                  : const Center(child: CircularProgressIndicator()),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class DoctorPatientDetailsView extends StatelessWidget {
   const DoctorPatientDetailsView({super.key, required this.patient});
 
   final PatientDetailsModel patient;
-  
+
   void _onViewRecords(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => MedicalReportView(
-          patientName: patient.name,
-        ),
-      ),
-    );
+    // TODO: لما الباك اند يوفّر سجل المريض للدكتور
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Medical records are coming soon')));
   }
 
+  /// الروشتة في الباك اند مربوطة بموعد، فبنستخدم آخر زيارة للمريض
   void _onWritePrescription(BuildContext context) {
-    Navigator.push(
+    final appointmentId =
+        patient.recentVisits.isEmpty ? null : patient.recentVisits.first.appointmentId;
+
+    if (appointmentId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Open an appointment with this patient to write a prescription')));
+      return;
+    }
+    DoctorRoutes.prescription(
       context,
-      MaterialPageRoute(
-        builder: (_) => WritePrescriptionView(
-          patientName: patient.name,
-        ),
-      ),
+      patientName: patient.name,
+      appointmentId: appointmentId,
     );
   }
 
@@ -50,7 +88,10 @@ class DoctorPatientDetailsView extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
                 children: [
-                  const ScreenHeader(title: 'Patient details'),
+                  ScreenHeader(
+                    title: 'Patient details',
+                    onBellTap: () => DoctorRoutes.notifications(context),
+                  ),
                   const SizedBox(height: 20),
                   PatientInfoCard(
                     name: patient.name,
@@ -63,53 +104,41 @@ class DoctorPatientDetailsView extends StatelessWidget {
                   const SizedBox(height: 22),
                   const SectionHeader(title: 'Personal information'),
                   const SizedBox(height: 18),
-                  DetailInfoRow(
-                    icon: Icons.phone_outlined,
-                    label: 'Contact',
-                    value: patient.phone,
-                  ),
+                  DetailInfoRow(icon: Icons.phone_outlined, label: 'Contact', value: patient.phone),
+                  const SizedBox(height: 26),
+                  DetailInfoRow(icon: Icons.mail_outline, label: 'Email', value: patient.email),
                   const SizedBox(height: 26),
                   DetailInfoRow(
-                    icon: Icons.mail_outline,
-                    label: 'Email',
-                    value: patient.email,
-                  ),
-                  const SizedBox(height: 26),
-                  DetailInfoRow(
-                    icon: Icons.calendar_today_outlined,
-                    label: 'Date of birth',
-                    value: patient.dateOfBirth,
-                  ),
+                      icon: Icons.calendar_today_outlined,
+                      label: 'Date of birth',
+                      value: patient.dateOfBirth),
                   const SizedBox(height: 22),
                   const Divider(height: 1, color: AppColors.dashNavBorder),
                   const SizedBox(height: 22),
                   const SectionHeader(title: 'Medical history'),
                   const SizedBox(height: 12),
                   if (patient.medicalHistory.isEmpty)
-                    const Text(
-                      'No medical history recorded',
-                      style: TextStyle(fontSize: 13, color: AppColors.dashMuted),
-                    )
+                    const Text('No medical history recorded',
+                        style: TextStyle(fontSize: 13, color: AppColors.dashMuted))
                   else
                     for (final item in patient.medicalHistory)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(
-                          item,
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.dashMuted),
-                        ),
+                        child: Text(item,
+                            style: const TextStyle(fontSize: 13, color: AppColors.dashMuted)),
                       ),
                   const SizedBox(height: 12),
                   const SectionHeader(title: 'Recent visits'),
                   const SizedBox(height: 12),
                   if (patient.recentVisits.isEmpty)
-                    const Text(
-                      'No previous visits',
-                      style: TextStyle(fontSize: 13, color: AppColors.dashMuted),
-                    )
+                    const Text('No previous visits',
+                        style: TextStyle(fontSize: 13, color: AppColors.dashMuted))
                   else
-                    for (final v in patient.recentVisits) VisitTile(visit: v),
+                    for (final v in patient.recentVisits)
+                      VisitTile(
+                        visit: v,
+                        onTap: v.appointmentId == null ? null : () {},
+                      ),
                 ],
               ),
             ),

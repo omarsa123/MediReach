@@ -13,7 +13,7 @@ class ApiClient {
     if (_configuredBaseUrl.trim().isNotEmpty) {
       return _configuredBaseUrl.trim();
     }
-    return 'https://unsworn-upgrade-maternity.ngrok-free.dev';
+    return 'https://frolic-anyone-flagstick.ngrok-free.dev';
   }
 
   final String baseUrl;
@@ -169,6 +169,39 @@ class ApiClient {
           .timeout(timeoutDuration);
 
       return _handleResponse(response);
+    } on TimeoutException {
+      throw const NetworkException(
+        message: 'Request timed out. Please try again.',
+      );
+    } on SocketException catch (error) {
+      throw NetworkException(
+        message: 'Cannot reach the API server ($baseUrl). ${error.message}',
+      );
+    } on HttpException {
+      throw const NetworkException(
+        message: 'Unable to reach the server. Please try again later.',
+      );
+    } on http.ClientException catch (error) {
+      throw NetworkException(
+        message: 'Unable to connect to $baseUrl. ${error.message}',
+      );
+    }
+  }
+
+  // ============================================================
+  // DELETE
+  // ============================================================
+
+  Future<dynamic> delete(String path, {String? token}) async {
+    try {
+      final uri = _buildUri(path);
+      final response = await _client
+          .delete(
+            uri,
+            headers: _headers(token),
+          ) // نفس الـ headers اللي بتستخدميها في patch
+          .timeout(timeoutDuration); // نفس الـ timeout
+      return _handleResponse(response); // نفس معالجة الرد
     } on TimeoutException {
       throw const NetworkException(
         message: 'Request timed out. Please try again.',
