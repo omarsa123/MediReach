@@ -6,10 +6,12 @@ class DoctorBottomNav extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onTap,
+    this.unreadMessages = 0,
   });
 
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final int unreadMessages;
 
   static const _items = [
     (Icons.home_outlined, 'Home'),
@@ -42,13 +44,10 @@ class DoctorBottomNav extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          icon,
-                          size: 24,
-                          color: selected
-                              ? AppColors.dashAccent
-                              : AppColors.dashMuted,
-                        ),
+                        Stack(clipBehavior: Clip.none, children: [
+                          Icon(icon, size: 24, color: selected ? AppColors.dashAccent : AppColors.dashMuted),
+                          if (i == 3 && unreadMessages > 0) Positioned(right: -11, top: -8, child: Container(padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2), decoration: const BoxDecoration(color: Color(0xFFE53935), shape: BoxShape.circle), child: Text(unreadMessages > 99 ? '99+' : '$unreadMessages', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)))),
+                        ]),
                         const SizedBox(height: 4),
                         Text(
                           label,

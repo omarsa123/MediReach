@@ -17,6 +17,7 @@ import 'doctor_dashboard_view.dart';
 import 'doctor_messages_view.dart';
 import 'doctor_patients_view.dart';
 import 'doctor_profile_view.dart';
+import '../../../chat/data/services/unread_chat_tracker.dart';
 
 /// الشاشة الأساسية للدكتور: بتحتفظ بالـ bottom nav وبتبدّل بين التابات،
 /// وبتوفّر الإحصائيات والمدفوعات وقايمة المرضى لباقي التابات.
@@ -36,9 +37,12 @@ class _DoctorMainViewState extends State<DoctorMainView> {
   /// الشات في الباك اند مربوط بالموعد، فكل موعد (مش ملغي) = محادثة
   List<ConversationPreview> _conversations(DoctorState s) {
     final list = s.appointments
-        .where((a) => a.status != AppointmentStatus.cancelled)
+        .where((a) => a.status == AppointmentStatus.confirmed ||
+            a.status == AppointmentStatus.inProgress ||
+            a.status == AppointmentStatus.completed)
         .toList()
       ..sort((a, b) => b.startDateTime.compareTo(a.startDateTime));
+    UnreadChatTracker.instance.start(list.map((a) => a.id));
     return [
       for (final a in list.take(30))
         ConversationPreview(
@@ -92,9 +96,13 @@ class _DoctorMainViewState extends State<DoctorMainView> {
             ), // 4 Profile
           ],
         ),
-        bottomNavigationBar: DoctorBottomNav(
-          currentIndex: _currentIndex,
-          onTap: _goTo,
+        bottomNavigationBar: ValueListenableBuilder<Map<String, int>>(
+          valueListenable: UnreadChatTracker.instance.unreadByAppointment,
+          builder: (_, unread, __) => DoctorBottomNav(
+            currentIndex: _currentIndex,
+            onTap: _goTo,
+            unreadMessages: unread.values.fold<int>(0, (sum, value) => sum + value),
+          ),
         ),
       ),
     );

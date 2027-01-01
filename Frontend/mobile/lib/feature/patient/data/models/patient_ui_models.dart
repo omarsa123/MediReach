@@ -61,6 +61,7 @@ class HealthcareProvider {
     this.isVerified = true,
     this.servicePrices = const {},
     this.providerServiceIds = const {},
+    this.serviceIds = const {},
     this.serviceDurations = const {},
     this.serviceNames = const {},
     this.serviceDescriptions = const {},
@@ -92,6 +93,8 @@ class HealthcareProvider {
   final Map<String, double> servicePrices;
   /// Maps the app's service mode IDs to the backend ProviderService IDs.
   final Map<String, int> providerServiceIds;
+  /// Maps each displayed offer key to the catalogue Service ID used by availability lookup.
+  final Map<String, int> serviceIds;
   final Map<String, int> serviceDurations;
   final Map<String, String> serviceNames;
   final Map<String, String> serviceDescriptions;
@@ -137,6 +140,8 @@ class HealthcareProvider {
 
   int? providerServiceIdFor(HomeService service) =>
       providerServiceIds[service.id];
+
+  int? serviceIdFor(HomeService service) => serviceIds[service.id];
 
   String organizationFor(HomeService service) =>
       serviceOrganizationNames[service.id] ?? organization;

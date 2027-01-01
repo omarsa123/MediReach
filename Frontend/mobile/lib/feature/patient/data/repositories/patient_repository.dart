@@ -47,21 +47,20 @@ class PatientRepository {
         return _inPerson;
     }
   }
+ Future<Map<String, dynamic>> giveVideoRecordingConsent(
+  String appointmentId,
+) =>
+    _remote.giveVideoRecordingConsent(appointmentId);
 
-  ProviderType _providerType(dynamic raw) {
-    switch ((raw ?? '').toString().toLowerCase()) {
-      case 'nurse':
-        return ProviderType.nurse;
-      case 'physiotherapist':
-        return ProviderType.physiotherapist;
-      case 'labspecialist':
-      case 'lab_specialist':
-        return ProviderType.labTechnician;
-      case 'doctor':
-      default:
-        return ProviderType.doctor;
-    }
-  }
+Future<Map<String, dynamic>> getVideoRoomToken(
+  String appointmentId,
+) =>
+    _remote.getVideoRoomToken(appointmentId);
+
+Future<Map<String, dynamic>> getVideoSessionStatus(
+  String appointmentId,
+) =>
+    _remote.getVideoSessionStatus(appointmentId);
 
   double _double(dynamic value) =>
       value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
@@ -77,7 +76,31 @@ class PatientRepository {
     if (parts.isEmpty) return 'P';
     return parts.take(2).map((e) => e[0].toUpperCase()).join();
   }
+ProviderType _providerType(dynamic value) {
+  final normalized = (value ?? '')
+      .toString()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z]'), '');
 
+  switch (normalized) {
+    case 'nurse':
+    case 'nurses':
+      return ProviderType.nurse;
+
+    case 'physiotherapist':
+    case 'physiotherapists':
+      return ProviderType.physiotherapist;
+
+    case 'labtechnician':
+    case 'labtechnicians':
+      return ProviderType.labTechnician;
+
+    case 'doctor':
+    case 'doctors':
+    default:
+      return ProviderType.doctor;
+  }
+}
   List<HealthcareProvider> _providersFromRows(List<Map<String, dynamic>> rows) {
     final grouped = <String, Map<String, dynamic>>{};
     for (final row in rows) {
@@ -96,6 +119,7 @@ class PatientRepository {
           'qualification': _string(row['qualification']),
           'servicePrices': <String, double>{},
           'providerServiceIds': <String, int>{},
+          'serviceIds': <String, int>{},
           'serviceDurations': <String, int>{},
           'serviceNames': <String, String>{},
           'serviceDescriptions': <String, String>{},
@@ -119,6 +143,7 @@ class PatientRepository {
         if (previousPrice == null || _double(row['price']) < previousPrice) {
           prices[offerKey] = _double(row['price']);
           (entry['providerServiceIds'] as Map<String, int>)[offerKey] = providerServiceId;
+          (entry['serviceIds'] as Map<String, int>)[offerKey] = serviceId;
           (entry['serviceDurations'] as Map<String, int>)[offerKey] =
               _int(row['durationMinutes']) > 0 ? _int(row['durationMinutes']) : 30;
           final serviceName = _firstString(row, ['serviceName']);
@@ -156,6 +181,7 @@ class PatientRepository {
         qualification: _string(entry['qualification']),
         servicePrices: Map.unmodifiable(prices),
         providerServiceIds: Map.unmodifiable(entry['providerServiceIds'] as Map<String, int>),
+        serviceIds: Map.unmodifiable(entry['serviceIds'] as Map<String, int>),
         serviceDurations: Map.unmodifiable(entry['serviceDurations'] as Map<String, int>),
         serviceNames: Map.unmodifiable(entry['serviceNames'] as Map<String, String>),
         serviceDescriptions: Map.unmodifiable(entry['serviceDescriptions'] as Map<String, String>),
@@ -197,6 +223,7 @@ class PatientRepository {
         : <Map<String, dynamic>>[];
     final prices = <String, double>{};
     final ids = <String, int>{};
+    final serviceIds = <String, int>{};
     final durations = <String, int>{};
     final serviceNames = <String, String>{};
     final serviceDescriptions = <String, String>{};
@@ -257,6 +284,7 @@ class PatientRepository {
       final providerServiceId = _int(service['providerServiceId']);
       prices[key] = _double(service['price']);
       ids[key] = providerServiceId;
+      serviceIds[key] = _int(service['serviceId']);
       durations[key] = _int(service['durationMinutes']);
       serviceNames[key] = _firstString(service, ['serviceName']);
       final description = _firstString(service, ['details']);
@@ -354,6 +382,7 @@ class PatientRepository {
           ? null : _firstString(row, ['profilePictureUrl', 'profileImage', 'avatarUrl']),
       servicePrices: Map.unmodifiable(prices),
       providerServiceIds: Map.unmodifiable(ids),
+      serviceIds: Map.unmodifiable(serviceIds),
       serviceDurations: Map.unmodifiable(durations),
       serviceNames: Map.unmodifiable(serviceNames),
       serviceDescriptions: Map.unmodifiable(serviceDescriptions),
@@ -533,13 +562,17 @@ class PatientRepository {
     required DateTime date,
   }) async {
     final providerServiceId = provider.providerServiceIdFor(service);
-    if (providerServiceId == null || providerServiceId <= 0) return const [];
+    final serviceId = provider.serviceIdFor(service);
+    if (providerServiceId == null || providerServiceId <= 0 ||
+        serviceId == null || serviceId <= 0) {
+      return const [];
+    }
 
     final dateString =
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     final rows = await _remote.getProviderAvailability(
       providerId: provider.id,
-      providerServiceId: providerServiceId,
+      serviceId: serviceId,
       date: dateString,
     );
 

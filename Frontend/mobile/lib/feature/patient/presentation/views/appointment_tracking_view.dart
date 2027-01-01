@@ -192,6 +192,7 @@ class _AppointmentTrackingViewState extends State<AppointmentTrackingView> {
           name: appointment.provider.name,
           subtitle: appointment.provider.specialty,
           imagePath: appointment.provider.profilePictureUrl,
+          appointmentId: appointment.id,
         ),
       ),
     );

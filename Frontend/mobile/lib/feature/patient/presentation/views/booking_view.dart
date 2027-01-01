@@ -15,7 +15,7 @@ class BookingView extends StatefulWidget {
 }
 class _BookingViewState extends State<BookingView> {
   late HomeService _service;
-  DateTime _date = DateTime.now().add(const Duration(days: 1));
+  DateTime _date = DateTime.now();
   String _time = '';
   bool _submitting = false;
   String? _bookingError;
@@ -402,7 +402,8 @@ class _BookingViewState extends State<BookingView> {
           itemCount: 7,
           separatorBuilder: (_, __) => const SizedBox(width: 9),
           itemBuilder: (context, i) {
-            final date = DateTime.now().add(Duration(days: i + 1));
+            final today = DateTime.now();
+            final date = DateTime(today.year, today.month, today.day).add(Duration(days: i));
             final selected = date.day == _date.day && date.month == _date.month;
             return InkWell(
               onTap: () {

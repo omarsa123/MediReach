@@ -41,7 +41,7 @@ class DoctorProfileView extends StatelessWidget {
 
     final navigator = Navigator.of(context);
     await context.read<AuthCubit>().logout();
-    navigator.pushNamedAndRemoveUntil('/select_role', (route) => false);
+    navigator.pushNamedAndRemoveUntil('/provider_login', (route) => false);
   }
 
   @override

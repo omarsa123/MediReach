@@ -99,4 +99,16 @@ class PatientCubit extends Cubit<PatientState> {
 
   Future<void> cancelAppointment(String appointmentId) =>
       _execute(() => _repository.cancelAppointment(appointmentId));
+
+
+  Future<Map<String, dynamic>> giveVideoRecordingConsent(
+    String appointmentId,
+  ) =>
+      _execute(() => _repository.giveVideoRecordingConsent(appointmentId));
+
+  Future<Map<String, dynamic>> getVideoRoomToken(String appointmentId) =>
+      _execute(() => _repository.getVideoRoomToken(appointmentId));
+
+  Future<Map<String, dynamic>> getVideoSessionStatus(String appointmentId) =>
+      _execute(() => _repository.getVideoSessionStatus(appointmentId));
 }

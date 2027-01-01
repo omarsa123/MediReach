@@ -73,6 +73,42 @@ class PatientRemoteDataSource {
     final data = _data(response);
     return _map(data['patient'] ?? data);
   }
+  Future<Map<String, dynamic>> giveVideoRecordingConsent(
+    String appointmentId,
+  ) async {
+    final response = await _authorized(
+      (token) => _apiClient.post(
+        '/api/v1/video/consent/${Uri.encodeComponent(appointmentId)}',
+        token: token,
+        body: const {'consent': true},
+      ),
+    );
+    return _data(response);
+  }
+
+  Future<Map<String, dynamic>> getVideoRoomToken(
+    String appointmentId,
+  ) async {
+    final response = await _authorized(
+      (token) => _apiClient.get(
+        '/api/v1/video/token/${Uri.encodeComponent(appointmentId)}',
+        token: token,
+      ),
+    );
+    return _data(response);
+  }
+
+  Future<Map<String, dynamic>> getVideoSessionStatus(
+    String appointmentId,
+  ) async {
+    final response = await _authorized(
+      (token) => _apiClient.get(
+        '/api/v1/video/status/${Uri.encodeComponent(appointmentId)}',
+        token: token,
+      ),
+    );
+    return _data(response);
+  }
 
   Future<Map<String, dynamic>> updatePatientProfile(
     Map<String, dynamic> payload,
@@ -176,7 +212,7 @@ class PatientRemoteDataSource {
 
   Future<List<Map<String, dynamic>>> getProviderAvailability({
     required String providerId,
-    required int providerServiceId,
+    required int serviceId,
     required String date,
   }) async {
     final response = await _authorized(
@@ -184,7 +220,7 @@ class PatientRemoteDataSource {
         '/api/v1/patients/providers/${Uri.encodeComponent(providerId)}/availability',
         token: token,
         queryParameters: {
-          'serviceId': providerServiceId.toString(),
+          'serviceId': serviceId.toString(),
           'date': date,
         },
       ),
@@ -254,4 +290,5 @@ class PatientRemoteDataSource {
     final data = _data(response);
     return _map(data['appointment'] ?? data);
   }
+  
 }

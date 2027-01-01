@@ -9,6 +9,7 @@ import '../widgets/patient_snack_bar.dart';
 import 'patient_appointments_view.dart';
 import 'rate_doctor_view.dart';
 import 'appointment_tracking_view.dart';
+import 'patient_video_consultation_view.dart';
 
 class AppointmentDetailView extends StatefulWidget {
   const AppointmentDetailView({super.key, required this.appointment});
@@ -184,6 +185,36 @@ class _AppointmentDetailViewState extends State<AppointmentDetailView> {
                 style: FilledButton.styleFrom(
                   backgroundColor: PatientUiTheme.primary,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                ),
+              ),
+            ),
+          ],
+          if (_isOnline &&
+              ['confirmed', 'inprogress', 'in progress']
+                  .contains(appointment.status.toLowerCase())) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 50,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PatientVideoConsultationView(
+                      appointmentId: appointment.id,
+                      providerName: appointment.provider.name,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.video_call_rounded, size: 21),
+                label: const Text(
+                  'Join Video Consultation',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: PatientUiTheme.primary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
                 ),
               ),
             ),

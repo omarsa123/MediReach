@@ -14,6 +14,7 @@ import 'provider_details_view.dart';
 import '../widgets/patient_bottom_navigation.dart';
 import '../widgets/patient_snack_bar.dart';
 import 'patient_home_view.dart';
+import 'patient_messages_view.dart';
 import 'patient_appointments_view.dart';
 import 'patient_profile_view.dart';
 
@@ -341,8 +342,8 @@ class _FindProvidersViewState extends State<FindProvidersView> {
                   Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PatientAppointmentsView()));
                 } else if (index == 4) {
                   Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PatientProfileView()));
-                } else {
-                  PatientSnackBar.show(context, message: 'Messaging will be available soon.', type: PatientSnackBarType.info);
+                } else if (index == 3) {
+                  Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PatientMessagesView()));
                 }
               },
             )

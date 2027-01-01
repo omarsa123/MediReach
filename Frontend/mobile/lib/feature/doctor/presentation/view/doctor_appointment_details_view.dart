@@ -207,7 +207,7 @@ class DoctorAppointmentDetailsView extends StatelessWidget {
                           label: 'Chat',
                           icon: Icons.chat_bubble_outline,
                           onTap: () =>
-                              DoctorRoutes.chat(context, name: a.patientName),
+                              DoctorRoutes.chat(context, name: a.patientName, appointmentId: a.id),
                         ),
                       ),
                       const SizedBox(width: 12),

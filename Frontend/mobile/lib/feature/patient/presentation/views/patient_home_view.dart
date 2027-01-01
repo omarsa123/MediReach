@@ -12,7 +12,9 @@ import 'find_providers_view.dart';
 import 'provider_details_view.dart';
 import 'patient_appointments_view.dart';
 import 'patient_profile_view.dart';
+import 'patient_messages_view.dart';
 import 'appointment_detail_view.dart';
+import '../../../chat/data/services/unread_chat_tracker.dart';
 
 class PatientHomeView extends StatefulWidget {
   const PatientHomeView({
@@ -77,6 +79,9 @@ class _PatientHomeViewState extends State<PatientHomeView> {
     final providers = results[0] as List<HealthcareProvider>;
     final services = results[1] as List<HomeService>;
     final appointments = results[2] as List<PatientAppointment>;
+    await UnreadChatTracker.instance.start(appointments.where((a) =>
+      ['confirmed', 'inprogress', 'completed'].contains(a.status.toLowerCase().replaceAll(' ', ''))
+    ).map((a) => a.id));
     final profile = results[3] as Map<String, dynamic>;
 
     final upcoming = appointments
@@ -146,8 +151,8 @@ class _PatientHomeViewState extends State<PatientHomeView> {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const PatientAppointmentsView()));
     } else if (index == 4) {
       Navigator.push(context, MaterialPageRoute(builder: (_) => const PatientProfileView()));
-    } else {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const _ComingSoonView(title: 'Messages')));
+    } else if (index == 3) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const PatientMessagesView()));
     }
   }
 
