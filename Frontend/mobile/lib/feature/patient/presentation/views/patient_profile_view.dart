@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:medireach/feature/auth/presentation/cubit/auth_cubit.dart';
 import 'package:medireach/feature/patient/view_model/patient_cubit.dart';
 import '../../../../core/network/api_exceptions.dart';
 
@@ -12,6 +13,7 @@ import '../widgets/patient_bottom_navigation.dart';
 import '../widgets/patient_network_avatar.dart';
 import '../widgets/patient_snack_bar.dart';
 import 'patient_home_view.dart';
+import 'patient_messages_view.dart';
 import 'patient_appointments_view.dart';
 import 'find_providers_view.dart';
 
@@ -364,6 +366,36 @@ class _PatientProfileViewState extends State<PatientProfileView> {
 
   String _value(String key) => (_profile[key] ?? '').toString();
 
+  Future<void> _signOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text('You will need to sign in again to use MediReach.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Sign out',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final navigator = Navigator.of(context);
+    await context.read<AuthCubit>().logout();
+    if (!mounted) return;
+    navigator.pushNamedAndRemoveUntil('/patient_login', (route) => false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = _value('name').isEmpty ? 'Patient' : _value('name');
@@ -391,8 +423,8 @@ class _PatientProfileViewState extends State<PatientProfileView> {
             Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const Scaffold(body: FindProvidersView())));
           } else if (index == 2) {
             Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PatientAppointmentsView()));
-          } else {
-            PatientSnackBar.show(context, message: 'Messaging will be available soon.', type: PatientSnackBarType.info);
+          } else if (index == 3) {
+            Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PatientMessagesView()));
           }
         },
       ),
@@ -493,6 +525,23 @@ class _PatientProfileViewState extends State<PatientProfileView> {
                       _InfoRow(icon: Icons.healing_outlined, label: 'Allergies', value: _value('allergies')),
                       _InfoRow(icon: Icons.medical_information_outlined, label: 'Medical history', value: _value('medicalHistory')),
                     ]),
+                    const SizedBox(height: 26),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _saving || _changingPhoto ? null : _signOut,
+                        icon: const Icon(Icons.logout_rounded),
+                        label: const Text('Log out'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red.shade700,
+                          side: BorderSide(color: Colors.red.shade200),
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
     );

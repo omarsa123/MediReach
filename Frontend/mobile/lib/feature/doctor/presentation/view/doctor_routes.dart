@@ -91,9 +91,9 @@ class DoctorRoutes {
     BuildContext context, {
     required String name,
     String subtitle = 'Patient · Online',
-    String? appointmentId,
+    required String appointmentId,
   }) =>
-      _push(context, ChatView(name: name, subtitle: subtitle));
+      _push(context, ChatView(name: name, subtitle: subtitle, appointmentId: appointmentId));
 
   static void videoConsultation(
     BuildContext context, {

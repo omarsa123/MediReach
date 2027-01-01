@@ -32,6 +32,9 @@ class PatientCubit extends Cubit<PatientState> {
     }
   }
 
+  Future<List<HomeService>> getAvailableServices() =>
+      _execute(_repository.getAvailableServices);
+
   Future<Map<String, dynamic>> getPatientProfile() =>
       _execute(_repository.getPatientProfile);
 
@@ -61,6 +64,17 @@ class PatientCubit extends Cubit<PatientState> {
   Future<HealthcareProvider> getProviderDetails(String providerId) =>
       _execute(() => _repository.getProviderDetails(providerId));
 
+  Future<List<String>> getProviderAvailability({
+    required HealthcareProvider provider,
+    required HomeService service,
+    required DateTime date,
+  }) =>
+      _execute(() => _repository.getProviderAvailability(
+            provider: provider,
+            service: service,
+            date: date,
+          ));
+
   Future<List<PatientAppointment>> getAppointments({String? status}) =>
       _execute(() => _repository.getAppointments(status: status));
 
@@ -85,4 +99,16 @@ class PatientCubit extends Cubit<PatientState> {
 
   Future<void> cancelAppointment(String appointmentId) =>
       _execute(() => _repository.cancelAppointment(appointmentId));
+
+
+  Future<Map<String, dynamic>> giveVideoRecordingConsent(
+    String appointmentId,
+  ) =>
+      _execute(() => _repository.giveVideoRecordingConsent(appointmentId));
+
+  Future<Map<String, dynamic>> getVideoRoomToken(String appointmentId) =>
+      _execute(() => _repository.getVideoRoomToken(appointmentId));
+
+  Future<Map<String, dynamic>> getVideoSessionStatus(String appointmentId) =>
+      _execute(() => _repository.getVideoSessionStatus(appointmentId));
 }

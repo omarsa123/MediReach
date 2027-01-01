@@ -50,12 +50,64 @@ class PatientRemoteDataSource {
     return value is Map ? Map<String, dynamic>.from(value) : root;
   }
 
+  /// Loads the public service catalogue directly from the Services table.
+  /// This endpoint is public, so it does not depend on provider records.
+  Future<List<Map<String, dynamic>>> getAvailableServices() async {
+    final response = await _apiClient.get(
+      '/api/v1/services',
+      queryParameters: const {'isAvailable': 'true'},
+    );
+    final data = _data(response);
+    final rows = data['services'];
+    if (rows is! List) return const [];
+    return rows
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList();
+  }
+
   Future<Map<String, dynamic>> getProfile() async {
     final response = await _authorized(
       (token) => _apiClient.get('/api/v1/patients/profile', token: token),
     );
     final data = _data(response);
     return _map(data['patient'] ?? data);
+  }
+  Future<Map<String, dynamic>> giveVideoRecordingConsent(
+    String appointmentId,
+  ) async {
+    final response = await _authorized(
+      (token) => _apiClient.post(
+        '/api/v1/video/consent/${Uri.encodeComponent(appointmentId)}',
+        token: token,
+        body: const {'consent': true},
+      ),
+    );
+    return _data(response);
+  }
+
+  Future<Map<String, dynamic>> getVideoRoomToken(
+    String appointmentId,
+  ) async {
+    final response = await _authorized(
+      (token) => _apiClient.get(
+        '/api/v1/video/token/${Uri.encodeComponent(appointmentId)}',
+        token: token,
+      ),
+    );
+    return _data(response);
+  }
+
+  Future<Map<String, dynamic>> getVideoSessionStatus(
+    String appointmentId,
+  ) async {
+    final response = await _authorized(
+      (token) => _apiClient.get(
+        '/api/v1/video/status/${Uri.encodeComponent(appointmentId)}',
+        token: token,
+      ),
+    );
+    return _data(response);
   }
 
   Future<Map<String, dynamic>> updatePatientProfile(
@@ -112,17 +164,38 @@ class PatientRemoteDataSource {
     }
     if (maxPrice != null) query['maxPrice'] = maxPrice.toString();
 
-    final response = await _authorized(
-      (token) => _apiClient.get(
-        '/api/v1/patients/providers',
-        token: token,
-        queryParameters: query,
-      ),
-    );
-    final data = _data(response);
-    final rows = data['providers'];
-    if (rows is! List) return const [];
-    return rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    // The API is paginated (20 records by default, maximum 100 per page).
+    // Fetch every page so the Patient search screen receives the full result set.
+    const pageSize = 100;
+    final allRows = <Map<String, dynamic>>[];
+    var page = 1;
+
+    while (true) {
+      final pageQuery = <String, String>{
+        ...query,
+        'page': page.toString(),
+        'limit': pageSize.toString(),
+      };
+      final response = await _authorized(
+        (token) => _apiClient.get(
+          '/api/v1/patients/providers',
+          token: token,
+          queryParameters: pageQuery,
+        ),
+      );
+      final data = _data(response);
+      final rows = data['providers'];
+      if (rows is! List || rows.isEmpty) break;
+
+      allRows.addAll(
+        rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)),
+      );
+
+      if (rows.length < pageSize) break;
+      page++;
+    }
+
+    return allRows;
   }
 
   Future<Map<String, dynamic>> getProviderDetails(String providerId) async {
@@ -134,6 +207,31 @@ class PatientRemoteDataSource {
     );
     final data = _data(response);
     return _map(data['provider'] ?? data);
+  }
+
+
+  Future<List<Map<String, dynamic>>> getProviderAvailability({
+    required String providerId,
+    required int serviceId,
+    required String date,
+  }) async {
+    final response = await _authorized(
+      (token) => _apiClient.get(
+        '/api/v1/patients/providers/${Uri.encodeComponent(providerId)}/availability',
+        token: token,
+        queryParameters: {
+          'serviceId': serviceId.toString(),
+          'date': date,
+        },
+      ),
+    );
+    final data = _data(response);
+    final rows = data['slots'];
+    if (rows is! List) return const [];
+    return rows
+        .whereType<Map>()
+        .map((row) => Map<String, dynamic>.from(row))
+        .toList();
   }
 
   Future<List<Map<String, dynamic>>> getAppointments({String? status}) async {
@@ -192,4 +290,5 @@ class PatientRemoteDataSource {
     final data = _data(response);
     return _map(data['appointment'] ?? data);
   }
+  
 }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:medireach/feature/patient/data/models/patient_ui_models.dart';
 
 import '../theme/patient_ui_theme.dart';
-import 'patient_appointments_view.dart';
+import 'appointment_tracking_view.dart';
 
 class BookingConfirmationView extends StatelessWidget {
   const BookingConfirmationView({super.key, required this.appointment});
@@ -22,21 +22,21 @@ class BookingConfirmationView extends StatelessWidget {
         _row('Booking ID', appointment.id),
         _row('Provider', appointment.provider.name),
         _row('Appointment Type', appointment.service.title),
+        if (appointment.provider.organizationFor(appointment.service).isNotEmpty)
+          _row('Organization', appointment.provider.organizationFor(appointment.service)),
         _row('Date', '${appointment.date.day}/${appointment.date.month}/${appointment.date.year}'),
         _row('Time', appointment.time),
-        if (appointment.service.id == 'clinic_appointment')
-          _row('Clinic', appointment.provider.organization),
-        if (appointment.service.id == 'home_visit' && appointment.address.isNotEmpty)
+        if (appointment.provider.deliveryModeFor(appointment.service).toLowerCase().contains('home') && appointment.address.isNotEmpty)
           _row('Visit Address', appointment.address),
-        if (appointment.service.id == 'online_consultation')
+        if (appointment.provider.deliveryModeFor(appointment.service).toLowerCase().contains('online'))
           _row('Consultation', 'Video call'),
-        _row('Total', 'EGP ${appointment.price.toStringAsFixed(0)}'),
+        _row('Total', 'EGP ${appointment.price.toStringAsFixed(2)}'),
       ])),
       const Spacer(),
       SizedBox(width: double.infinity, height: 51, child: FilledButton(
         style: FilledButton.styleFrom(backgroundColor: PatientUiTheme.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
-        onPressed: () => Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const PatientAppointmentsView()), (route) => route.isFirst),
-        child: const Text('View My Appointments', style: TextStyle(fontWeight: FontWeight.w700)),
+        onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => AppointmentTrackingView(appointment: appointment))),
+        child: const Text('Track Request', style: TextStyle(fontWeight: FontWeight.w700)),
       )),
       const SizedBox(height: 10),
       TextButton(onPressed: () => Navigator.popUntil(context, (route) => route.isFirst), child: const Text('Back to Home')),

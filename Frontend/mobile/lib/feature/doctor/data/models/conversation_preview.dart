@@ -5,6 +5,7 @@ class ConversationPreview {
     required this.lastMessage,
     required this.timeLabel,
     this.imagePath,
+    this.unreadCount = 0,
   });
 
   final String id;
@@ -12,6 +13,7 @@ class ConversationPreview {
   final String lastMessage;
   final String timeLabel;
   final String? imagePath;
+  final int unreadCount;
 
   /// داتا تجريبية، هتتبدل بقايمة المحادثات من الـ API
   static const samples = [

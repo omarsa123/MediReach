@@ -12,6 +12,8 @@ import 'find_providers_view.dart';
 import 'patient_home_view.dart';
 import 'patient_profile_view.dart';
 import 'rate_doctor_view.dart';
+import '../../../chat/presentation/view/chat_view.dart';
+import 'patient_messages_view.dart';
 
 class PatientAppointmentsView extends StatefulWidget {
   const PatientAppointmentsView({super.key});
@@ -103,8 +105,8 @@ class _PatientAppointmentsViewState extends State<PatientAppointmentsView> {
           } else if (index == 4) {
             Navigator.pushReplacement(context,
                 MaterialPageRoute(builder: (_) => const PatientProfileView()));
-          } else {
-            PatientSnackBar.show(context, message: 'Messaging will be available soon.', type: PatientSnackBarType.info);
+          } else if (index == 3) {
+            Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const PatientMessagesView()));
           }
         },
       ),
@@ -170,6 +172,12 @@ class _PatientAppointmentsViewState extends State<PatientAppointmentsView> {
                       appointment: list[index],
                       onTap: () => _openDetails(list[index]),
                       onRate: () => _openRate(list[index]),
+                      onChat: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatView(
+                        name: list[index].provider.name,
+                        subtitle: list[index].provider.specialty,
+                        imagePath: list[index].provider.profilePictureUrl,
+                        appointmentId: list[index].id,
+                      ))),
                     ),
                   ),
           ),
@@ -184,11 +192,13 @@ class _AppointmentCard extends StatelessWidget {
     required this.appointment,
     required this.onTap,
     required this.onRate,
+    required this.onChat,
   });
 
   final PatientAppointment appointment;
   final VoidCallback onTap;
   final VoidCallback onRate;
+  final VoidCallback onChat;
 
   @override
   Widget build(BuildContext context) {
@@ -276,6 +286,23 @@ class _AppointmentCard extends StatelessWidget {
                           fontSize: 12)),
                 ],
               ),
+              if (['confirmed', 'inprogress', 'completed'].contains(appointment.status.toLowerCase().replaceAll(' ', ''))) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 40,
+                  child: OutlinedButton.icon(
+                    onPressed: onChat,
+                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 17),
+                    label: const Text('Message Doctor'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: PatientUiTheme.primaryDark,
+                      side: const BorderSide(color: PatientUiTheme.border),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+              ],
               if (completed) ...[
                 const SizedBox(height: 13),
                 SizedBox(
