@@ -1,12 +1,22 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/app_colors.dart';
 
-/// سهم رجوع + عنوان + جرس (نفس هيدر شاشات الدكتور)
+/// سهم رجوع + عنوان + جرس. الجرس بياخد onBellTap (مثلاً يفتح الإشعارات).
 class ScreenHeader extends StatelessWidget {
-  const ScreenHeader({super.key, required this.title, this.showBack = true});
+  const ScreenHeader({
+    super.key,
+    required this.title,
+    this.showBack = true,
+    this.showBell = true,
+    this.onBack,
+    this.onBellTap,
+  });
 
   final String title;
   final bool showBack;
+  final bool showBell;
+  final VoidCallback? onBack;
+  final VoidCallback? onBellTap;
 
   @override
   Widget build(BuildContext context) {
@@ -14,7 +24,7 @@ class ScreenHeader extends StatelessWidget {
       children: [
         if (showBack) ...[
           IconButton(
-            onPressed: () => Navigator.maybePop(context),
+            onPressed: onBack ?? () => Navigator.maybePop(context),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             icon: const Icon(Icons.arrow_back,
@@ -32,13 +42,14 @@ class ScreenHeader extends StatelessWidget {
             ),
           ),
         ),
-        IconButton(
-          onPressed: () {}, // TODO: notifications
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          icon: const Icon(Icons.notifications_none,
-              size: 26, color: AppColors.dashAccent),
-        ),
+        if (showBell)
+          IconButton(
+            onPressed: onBellTap,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: const Icon(Icons.notifications_none,
+                size: 26, color: AppColors.dashAccent),
+          ),
       ],
     );
   }

@@ -38,22 +38,23 @@ authRouter.post(
 );
 
 // 4. مصادقة جوجل (Google OAuth)
+authRouter.get("/google-url", AuthController.getGoogleAuthUrl);
 authRouter.get("/google/url", AuthController.getGoogleAuthUrl);
 authRouter.post("/google/exchange", AuthController.exchangeGoogleCode);
 authRouter.post("/google/callback", AuthController.googleCallback);
-
-// 5. الصيانة والحذف (Admin)
-authRouter.post(
-  "/hard-delete",
-  requireAuth,
-  authorizeRoles("admin"),
-  AuthController.hardDeleteUser,
-);
-authRouter.post(
-  "/clean-orphans-quick",
-  requireAuth,
-  authorizeRoles("admin"),
-  AuthController.cleanOrphanUsers,
-);
+authRouter.post("/google/register", AuthController.completeGoogleRegistration);
+// // 5. الصيانة والحذف (Admin)
+// authRouter.post(
+//   "/hard-delete",
+//   requireAuth,
+//   authorizeRoles("admin"),
+//   AuthController.hardDeleteUser,
+// );
+// authRouter.post(
+//   "/clean-orphans-quick",
+//   requireAuth,
+//   authorizeRoles("admin"),
+//   AuthController.cleanOrphanUsers,
+// );
 
 export { authRouter };

@@ -90,18 +90,8 @@ medicalRouter.post(
   MedicalController.createPrescription,
 );
 
-// ---------- Recordings ----------
-medicalRouter.get(
-  "/recordings/appointment/:appointmentId",
-  requireAuth,
-  MedicalController.getRecording,
-);
-medicalRouter.post(
-  "/recordings",
-  requireAuth,
-  authorizeRoles("provider", "organization", "admin"),
-  MedicalController.createRecording,
-);
+// Recording upload/playback routes are intentionally disabled.
+// LiveKit Egress owns recording creation; review access is handled by the restricted video module.
 
 // ---------- Online room ----------
 medicalRouter.get(

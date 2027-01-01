@@ -204,6 +204,7 @@ export class AuthController {
       try {
         const role = String(req.query?.role || req.body?.role || "patient");
         const result = await AuthService.getGoogleAuthUrl(role);
+        // تأكد من أن النتيجة تُرجع كـ { success: true, data: { url: "..." } }
         res.json(successResponse(result));
       } catch (err: any) {
         res
@@ -281,20 +282,22 @@ export class AuthController {
       }
     },
   );
-
-  static hardDeleteUser = catchAsync(
+  static completeGoogleRegistration = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       try {
-        const email = String(req.body?.email || req.query?.email || "");
-        const result = await AuthService.hardDeleteUser(email);
-        res.json(successResponse(result, "User deleted permanently"));
+        const result = await AuthService.completeGoogleRegistration(
+          req.body || {},
+        );
+        res
+          .status(201)
+          .json(successResponse(result, "Google registration completed"));
       } catch (err: any) {
         res
           .status(getErrorStatus(err))
           .json(
             errorResponse(
-              err?.message || "Failed to delete user",
-              err?.code || "HARD_DELETE_FAILED",
+              err?.message || "Failed to complete Google registration",
+              err?.code || "GOOGLE_REGISTER_FAILED",
               err?.data,
             ),
           );
@@ -302,22 +305,42 @@ export class AuthController {
     },
   );
 
-  static cleanOrphanUsers = catchAsync(
-    async (_req: Request, res: Response): Promise<void> => {
-      try {
-        const result = await AuthService.cleanOrphanUsers();
-        res.json(successResponse(result, "Orphan users cleaned up"));
-      } catch (err: any) {
-        res
-          .status(getErrorStatus(err))
-          .json(
-            errorResponse(
-              err?.message || "Failed to clean orphan users",
-              err?.code || "CLEAN_ORPHANS_FAILED",
-              err?.data,
-            ),
-          );
-      }
-    },
-  );
+  //   static hardDeleteUser = catchAsync(
+  //     async (req: Request, res: Response): Promise<void> => {
+  //       try {
+  //         const email = String(req.body?.email || req.query?.email || "");
+  //         const result = await AuthService.hardDeleteUser(email);
+  //         res.json(successResponse(result, "User deleted permanently"));
+  //       } catch (err: any) {
+  //         res
+  //           .status(getErrorStatus(err))
+  //           .json(
+  //             errorResponse(
+  //               err?.message || "Failed to delete user",
+  //               err?.code || "HARD_DELETE_FAILED",
+  //               err?.data,
+  //             ),
+  //           );
+  //       }
+  //     },
+  //   );
+
+  //   static cleanOrphanUsers = catchAsync(
+  //     async (_req: Request, res: Response): Promise<void> => {
+  //       try {
+  //         const result = await AuthService.cleanOrphanUsers();
+  //         res.json(successResponse(result, "Orphan users cleaned up"));
+  //       } catch (err: any) {
+  //         res
+  //           .status(getErrorStatus(err))
+  //           .json(
+  //             errorResponse(
+  //               err?.message || "Failed to clean orphan users",
+  //               err?.code || "CLEAN_ORPHANS_FAILED",
+  //               err?.data,
+  //             ),
+  //           );
+  //       }
+  //     },
+  //   );
 }

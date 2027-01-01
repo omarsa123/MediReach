@@ -243,9 +243,24 @@ export class ProviderController {
       }
 
       const appointmentId = String(req.params.appointmentId || "").trim();
-      const nextStatus = String(req.body?.status || "").trim();
+      const rawStatus = String(req.body?.status || "")
+        .trim()
+        .toLowerCase();
 
-      if (!ALLOWED_APPOINTMENT_STATUSES.has(nextStatus)) {
+      // خريطة لتوحيد وتحويل أي صيغة (سمول/كابيتال) إلى الصيغة القياسية للداتابيز
+      const statusMap: Record<
+        string,
+        "Confirmed" | "InProgress" | "Completed" | "Cancelled"
+      > = {
+        confirmed: "Confirmed",
+        inprogress: "InProgress",
+        completed: "Completed",
+        cancelled: "Cancelled",
+      };
+
+      const nextStatus = statusMap[rawStatus];
+
+      if (!nextStatus) {
         res
           .status(400)
           .json(
@@ -260,7 +275,7 @@ export class ProviderController {
       const updated = await ProviderModel.updateAppointmentStatus(
         user.userId,
         appointmentId,
-        nextStatus as "Confirmed" | "InProgress" | "Completed" | "Cancelled",
+        nextStatus,
       );
 
       if (!updated) {
@@ -278,7 +293,6 @@ export class ProviderController {
       );
     },
   );
-
   // ==========================================================================
   // الملفات الطبية، الروشتات، والملاحظات (Medical & Prescriptions)
   // ==========================================================================

@@ -40,12 +40,28 @@ function addMinutesToTime(startTime: string, minutes: number): string {
 }
 
 function normalizeTime(t: string): string {
-  const parts = t.trim().split(":");
-  const h = String(Number(parts[0] || 0)).padStart(2, "0");
-  const m = String(Number(parts[1] || 0)).padStart(2, "0");
-  const s =
-    parts[2] !== undefined ? String(Number(parts[2])).padStart(2, "0") : "00";
-  return `${h}:${m}:${s}`;
+  const value = String(t || "").trim();
+  const match = value.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) {
+    throw { status: 400, message: "Time must use HH:MM or HH:MM:SS", code: "INVALID_TIME_FORMAT" };
+  }
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3] ?? "0");
+  if (hours > 23 || minutes > 59 || seconds > 59) {
+    throw { status: 400, message: "Invalid time value", code: "INVALID_TIME_VALUE" };
+  }
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function validateAppointmentDate(dateStr: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    throw { status: 400, message: "appointmentDate must use YYYY-MM-DD", code: "INVALID_DATE_FORMAT" };
+  }
+  const parsed = new Date(`${dateStr}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dateStr) {
+    throw { status: 400, message: "appointmentDate is not a valid calendar date", code: "INVALID_DATE" };
+  }
 }
 
 /** أسماء أيام الأسبوع كما تُخزَّن في Schedule */
@@ -71,6 +87,7 @@ function getDayOfWeekName(dateStr: string): string {
  * - التحقق من جدول العمل الخاص بيوم الأسبوع إن وُجد
  */
 export async function bookAppointment(data: BookAppointmentInput) {
+  validateAppointmentDate(data.appointmentDate);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -186,13 +203,19 @@ export async function bookAppointment(data: BookAppointmentInput) {
     const price = Number(row.price);
     const dayOfWeek = getDayOfWeekName(data.appointmentDate);
 
-    // 2) التحقق من جدول العمل: فحص ما إذا كان هناك جدول نشط في نفس يوم الأسبوع المختار
     const hasAnyScheduleForDay = await client.query(
       `SELECT 1 FROM public."Schedule"
        WHERE "assignmentId" = $1 AND "isActive" = TRUE AND "dayOfWeek" = $2
        LIMIT 1`,
       [row.assignmentId, dayOfWeek],
     );
+    if (hasAnyScheduleForDay.rows.length === 0) {
+      throw {
+        status: 400,
+        message: "The provider has no working schedule for this day",
+        code: "NO_SCHEDULE_FOR_DAY",
+      };
+    }
 
     const scheduleCheck = await client.query(
       `SELECT "scheduleId", "startTime", "endTime", "deliveryMode"
@@ -202,14 +225,12 @@ export async function bookAppointment(data: BookAppointmentInput) {
          AND "dayOfWeek" = $2
          AND "startTime" <= $3::time
          AND "endTime" >= $4::time
+         AND "deliveryMode" = $5
        LIMIT 1`,
-      [row.assignmentId, dayOfWeek, startTime, endTime],
+      [row.assignmentId, dayOfWeek, startTime, endTime, row.deliveryMode],
     );
 
-    if (
-      hasAnyScheduleForDay.rows.length > 0 &&
-      scheduleCheck.rows.length === 0
-    ) {
+    if (scheduleCheck.rows.length === 0) {
       throw {
         status: 400,
         message: "Selected time is outside the provider's working schedule",
@@ -217,7 +238,6 @@ export async function bookAppointment(data: BookAppointmentInput) {
       };
     }
 
-    // 3) منع التعارض على مستوى المزود (كل خدماته وعياداته)
     const conflict = await client.query(
       `SELECT a."appointmentId"
        FROM public."Appointment" a
@@ -241,6 +261,12 @@ export async function bookAppointment(data: BookAppointmentInput) {
         code: "SLOT_CONFLICT",
       };
     }
+
+    // Serialize concurrent bookings for the same patient, including bookings with different providers.
+    await client.query(
+      `SELECT 1 FROM public."Patient" WHERE "userId" = $1 FOR UPDATE`,
+      [data.patientId],
+    );
 
     // 4) منع المريض من حجز موعدين متداخلين في نفس الوقت
     const patientConflict = await client.query(
@@ -297,9 +323,24 @@ export async function bookAppointment(data: BookAppointmentInput) {
  */
 export async function transitionAppointmentStatus(
   appointmentId: number | string,
-  nextStatus: AppointmentStatus,
+  rawNextStatus: string,
   cancelledBy?: string | null,
 ) {
+  // خريطة لتصحيح وتوحيد أي حالة قادمة (سواء سمول أو كابيتال) إلى الصيغة القياسية
+  const statusMap: Record<string, AppointmentStatus> = {
+    pending: "Pending",
+    confirmed: "Confirmed",
+    inprogress: "InProgress",
+    completed: "Completed",
+    cancelled: "Cancelled",
+  };
+
+  const normalizedInput = String(rawNextStatus || "")
+    .trim()
+    .toLowerCase();
+  const nextStatus =
+    statusMap[normalizedInput] || (rawNextStatus as AppointmentStatus);
+
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -347,6 +388,119 @@ export async function transitionAppointmentStatus(
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Cancel an appointment and record its refund obligation atomically.
+ * A null percentage means the patient cancellation policy has not been configured yet.
+ */
+export async function cancelAppointmentWithRefund(
+  appointmentId: number | string,
+  cancelledBy: string,
+  refundPercent: number | null,
+) {
+  if (
+    refundPercent !== null &&
+    (!Number.isFinite(refundPercent) ||
+      refundPercent < 0 ||
+      refundPercent > 100)
+  ) {
+    throw {
+      status: 500,
+      message: "Refund percentage must be between 0 and 100",
+      code: "INVALID_REFUND_POLICY",
+    };
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const current = await client.query(
+      `SELECT "appointmentId", "status"
+       FROM public."Appointment"
+       WHERE "appointmentId" = $1
+       FOR UPDATE`,
+      [appointmentId],
+    );
+
+    if (!current.rows.length) {
+      throw {
+        status: 404,
+        message: "Appointment not found",
+        code: "NOT_FOUND",
+      };
+    }
+
+    const currentStatus = current.rows[0].status as AppointmentStatus;
+    if (
+      !(ALLOWED_STATUS_TRANSITIONS[currentStatus] || []).includes("Cancelled")
+    ) {
+      throw {
+        status: 400,
+        message: `Cannot cancel an appointment from ${currentStatus}`,
+        code: "INVALID_STATUS_TRANSITION",
+      };
+    }
+
+    const appointmentResult = await client.query(
+      `UPDATE public."Appointment"
+       SET "status" = 'Cancelled', "cancelledBy" = $1
+       WHERE "appointmentId" = $2
+       RETURNING *`,
+      [cancelledBy, appointmentId],
+    );
+
+    // The fixed database schema has no refundAmount/refundStatus/refundRequestedAt
+    // columns. Persist only the supported Payment.paymentStatus value. Partial or
+    // policy-pending refunds are returned as an action required by operations.
+    const paidPayment = await client.query(
+      `SELECT "paymentId", "amount", "paymentStatus"
+       FROM public."Payment"
+       WHERE "appointmentId" = $1 AND "paymentStatus" = 'Paid'
+       FOR UPDATE`,
+      [appointmentId],
+    );
+
+    let refundStatus: "NotRequired" | "Refunded" | "ManualReviewRequired" = "NotRequired";
+    let refundAmount = 0;
+    if (paidPayment.rows.length > 0) {
+      const amount = Number(paidPayment.rows[0].amount) || 0;
+      if (refundPercent === null) {
+        refundAmount = 0;
+        refundStatus = "ManualReviewRequired";
+      } else if (refundPercent > 0) {
+        // The schema has no refund ledger and this code has no gateway refund
+        // confirmation. Never mark Payment as Refunded before money is returned.
+        refundAmount = Math.round((amount * refundPercent / 100) * 100) / 100;
+        refundStatus = "ManualReviewRequired";
+      }
+    }
+
+    await client.query(
+      `UPDATE public."ChatSession"
+       SET "deleteAfter" = NOW()
+       WHERE "appointmentId" = $1 AND "closedAt" IS NULL`,
+      [appointmentId],
+    );
+
+    await client.query("COMMIT");
+
+    return {
+      appointment: appointmentResult.rows[0],
+      refund: {
+        percentage: refundPercent,
+        amount: refundAmount,
+        status: refundStatus,
+        persistedInDatabase: refundStatus === "NotRequired",
+      },
+    };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
   } finally {
     client.release();
   }

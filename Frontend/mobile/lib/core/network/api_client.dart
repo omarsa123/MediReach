@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-
 import 'package:http/http.dart' as http;
-
 import 'api_exceptions.dart';
 
 class ApiClient {
-  static const String _configuredBaseUrl =
-      String.fromEnvironment('API_BASE_URL');
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+  );
 
   static String get defaultBaseUrl {
     if (_configuredBaseUrl.trim().isNotEmpty) {
@@ -190,6 +189,39 @@ class ApiClient {
   }
 
   // ============================================================
+  // DELETE
+  // ============================================================
+
+  Future<dynamic> delete(String path, {String? token}) async {
+    try {
+      final uri = _buildUri(path);
+      final response = await _client
+          .delete(
+            uri,
+            headers: _headers(token),
+          ) // نفس الـ headers اللي بتستخدميها في patch
+          .timeout(timeoutDuration); // نفس الـ timeout
+      return _handleResponse(response); // نفس معالجة الرد
+    } on TimeoutException {
+      throw const NetworkException(
+        message: 'Request timed out. Please try again.',
+      );
+    } on SocketException catch (error) {
+      throw NetworkException(
+        message: 'Cannot reach the API server ($baseUrl). ${error.message}',
+      );
+    } on HttpException {
+      throw const NetworkException(
+        message: 'Unable to reach the server. Please try again later.',
+      );
+    } on http.ClientException catch (error) {
+      throw NetworkException(
+        message: 'Unable to connect to $baseUrl. ${error.message}',
+      );
+    }
+  }
+
+  // ============================================================
   // Response Handling
   // ============================================================
 
@@ -197,13 +229,27 @@ class ApiClient {
     if (statusCode == 400 || statusCode == 422) {
       return 'Some of the information is invalid. Please review it and try again.';
     }
-    if (statusCode == 401) return 'Your session has expired. Please sign in again.';
-    if (statusCode == 403) return 'You do not have permission to perform this action.';
-    if (statusCode == 404) return 'The requested information could not be found.';
-    if (statusCode == 409) return 'This request conflicts with existing information.';
-    if (statusCode == 413) return 'The selected file is too large. Choose a smaller file.';
-    if (statusCode == 429) return 'Too many requests. Please wait a moment and try again.';
-    if (statusCode >= 500) return 'The server is temporarily unavailable. Please try again later.';
+    if (statusCode == 401) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (statusCode == 403) {
+      return 'You do not have permission to perform this action.';
+    }
+    if (statusCode == 404) {
+      return 'The requested information could not be found.';
+    }
+    if (statusCode == 409) {
+      return 'This request conflicts with existing information.';
+    }
+    if (statusCode == 413) {
+      return 'The selected file is too large. Choose a smaller file.';
+    }
+    if (statusCode == 429) {
+      return 'Too many requests. Please wait a moment and try again.';
+    }
+    if (statusCode >= 500) {
+      return 'The server is temporarily unavailable. Please try again later.';
+    }
     return 'We could not complete your request. Please try again.';
   }
 

@@ -150,24 +150,37 @@ export class PaymentController {
         return;
       }
 
+      // 1. حظر تام للمريض من تعديل أي حالة دفع
+      if (user.role === "patient") {
+        res
+          .status(403)
+          .json(
+            errorResponse("Patients cannot update payment status", "FORBIDDEN"),
+          );
+        return;
+      }
+
       const canUpdate =
         user.role === "admin" ||
-        (user.role === "patient" && existing.patientId === user.userId) ||
         (user.role === "provider" && existing.providerId === user.userId) ||
         (user.role === "organization" && existing.organizerId === user.userId);
 
-      // تم تبسيط الشرط وإزالة الدالة الزائدة
       if (!canUpdate) {
         res.status(403).json(errorResponse("Forbidden", "FORBIDDEN"));
         return;
       }
 
-      if (user.role === "patient" && paymentStatus === "Refunded") {
+      // 2. منع تغيير المدفوعات الإلكترونية (Online) إلى Paid يدوياً إلا بواسطة الأدمن (أو ويبهوك موثق)
+      if (
+        paymentStatus === "Paid" &&
+        existing.paymentMethod === "Online" &&
+        user.role !== "admin"
+      ) {
         res
           .status(403)
           .json(
             errorResponse(
-              "Patients cannot mark a payment as Refunded",
+              "Online payments can only be marked as Paid via verified payment gateway or admin",
               "FORBIDDEN",
             ),
           );

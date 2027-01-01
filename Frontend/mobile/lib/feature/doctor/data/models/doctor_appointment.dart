@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import 'package:medireach/feature/doctor/data/models/appointment_model.dart';
+//import '../../../../feature/doctor/data/models/appointment_model.dart';
 
 import 'appointment_status.dart';
 
@@ -123,7 +123,9 @@ class DoctorAppointment extends Equatable {
   /// زرار Start consultation يتفتح قبل الميعاد بـ 5 دقايق
   bool get canStartNow =>
       status == AppointmentStatus.confirmed &&
-      DateTime.now().isAfter(startDateTime.subtract(const Duration(minutes: 5)));
+      DateTime.now().isAfter(
+        startDateTime.subtract(const Duration(minutes: 5)),
+      );
 
   String get timeLabel => '${_to12(startTime)} – ${_to12(endTime)}';
   String get dateLabel => longDate(date, withYear: true);
@@ -132,19 +134,47 @@ class DoctorAppointment extends Equatable {
 
   @override
   List<Object?> get props => [
-        id, patientId, date, startTime, endTime, status, price, deliveryMode,
-        serviceName, patientName, visitAddress, visitNotes, patientPhone,
-        patientGender, patientBloodType,
-      ];
+    id,
+    patientId,
+    date,
+    startTime,
+    endTime,
+    status,
+    price,
+    deliveryMode,
+    serviceName,
+    patientName,
+    visitAddress,
+    visitNotes,
+    patientPhone,
+    patientGender,
+    patientBloodType,
+  ];
 
   // ───────────── helpers ─────────────
 
   static const _months = [
-    'January', 'February', 'March', 'April', 'May', 'June', 'July',
-    'August', 'September', 'October', 'November', 'December',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
   ];
   static const _days = [
-    'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday',
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
   ];
 
   /// مثلاً: Wednesday, 24 June

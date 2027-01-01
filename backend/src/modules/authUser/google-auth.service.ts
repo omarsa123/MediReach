@@ -3,7 +3,7 @@ import { UserModel } from "../../modules/user/user.model.js";
 import { toPublicUser } from "../../utils/response.utils.js";
 import { pool } from "../../config/dbconfig.js";
 import { supabase } from "../../config/subabase.js";
-import { ProviderModel } from "../provider/provider.model.js";
+import { ProviderProfileRepository } from "../provider/repositories/provider-profile.repository.js";
 
 const getJwtSecret = (): string => {
   const secret = process.env.JWT_SECRET;
@@ -52,7 +52,10 @@ export class GoogleAuthService {
 
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: callbackUrl.toString() },
+      options: {
+        redirectTo: callbackUrl.toString(),
+        skipBrowserRedirect: true,
+      },
     });
 
     if (error || !data?.url) {
@@ -150,15 +153,11 @@ export class GoogleAuthService {
 
     let user = await UserModel.findById(supabaseUser.id);
 
-    // Existing local accounts may have been created before Google was linked.
-    // Only use an email match after Supabase confirms the Google email.
     if (!user) {
       const byEmail = await UserModel.findByEmail(email);
       if (byEmail) user = await UserModel.findById(byEmail.userId);
     }
 
-    // Do not silently create a Patient account. Ask the client to collect
-    // the intended role and the role-specific registration data first.
     if (!user) {
       const meta = supabaseUser.user_metadata ?? {};
       const name =
@@ -182,34 +181,29 @@ export class GoogleAuthService {
       };
     }
 
-    const role = (user.role || "patient").toString().toLowerCase();
+    const roles: string[] = Array.isArray(user.roles)
+      ? user.roles.map((value: unknown) => String(value).toLowerCase())
+      : [String(user.role || "patient").toLowerCase()];
+    const role = String(user.role || roles[0] || "patient").toLowerCase();
     const currentStatus = normalizeStatus(user.status);
 
-    // 1. تفعيل حساب المريض أو الأدمن تلقائياً طالما دخل بحساب Google موثق
-    if (
-      (role === "patient" || role === "admin") &&
-      currentStatus !== "active"
-    ) {
-      await pool.query(
-        `UPDATE public."User" SET "status" = 'Active' WHERE "userId" = $1`,
-        [user.userId],
-      );
-      user.status = "Active";
+    if (["suspended", "banned", "rejected"].includes(currentStatus)) {
+      throw {
+        status: 403,
+        message: "Your account has been suspended. Please contact support.",
+        code: "ACCOUNT_SUSPENDED",
+      };
     }
 
-    // 2. التحقق من حالة المزود (Provider)
-    if (role === "provider") {
-      const providerProfile = await ProviderModel.findProviderProfile(
+    if (roles.includes("provider")) {
+      const providerProfile = await ProviderProfileRepository.findProviderProfile(
         user.userId,
       );
       const verificationStatus = normalizeStatus(
-        providerProfile?.verificationStatus || currentStatus,
+        providerProfile?.verificationStatus || user.providerVerificationStatus || currentStatus,
       );
 
-      const isAuthorized =
-        currentStatus === "active" || verificationStatus === "active";
-
-      if (!isAuthorized && verificationStatus === "pending") {
+      if (verificationStatus === "pending" || currentStatus === "pending") {
         throw {
           status: 403,
           message: "Your account is pending admin approval.",
@@ -218,20 +212,117 @@ export class GoogleAuthService {
       }
 
       if (
-        !isAuthorized &&
-        (verificationStatus === "rejected" ||
-          verificationStatus === "suspended" ||
-          verificationStatus === "inactive")
+        ["rejected", "suspended", "inactive"].includes(verificationStatus) ||
+        ["rejected", "suspended", "inactive"].includes(currentStatus)
       ) {
         throw {
           status: 403,
-          message: `Access denied. Your account status is ${providerProfile?.verificationStatus || currentStatus}.`,
+          message: `Access denied. Your account status is ${verificationStatus || currentStatus}.`,
           code: "PROVIDER_ACCESS_DENIED",
         };
       }
+    } else if (roles.includes("organization")) {
+      const organizationStatus = normalizeStatus(
+        user.organizationVerificationStatus || currentStatus,
+      );
+      if (organizationStatus !== "approved" || currentStatus !== "active") {
+        throw {
+          status: 403,
+          message: "Your organization is pending admin approval.",
+          code: "ORGANIZATION_PENDING",
+        };
+      }
+    } else if (currentStatus !== "active") {
+      throw {
+        status: 403,
+        message:
+          "Account is inactive. Please verify your email or contact support.",
+        code: "ACCOUNT_INACTIVE",
+      };
     }
 
     const tokens = generateLocalTokens(user.userId, user.email);
     return { user: toPublicUser(user), session: tokens };
+  }
+
+  static async completeGoogleRegistration(body: {
+    registrationToken: string;
+    phone: string;
+    name?: string;
+    role?: string;
+  }) {
+    if (!body.registrationToken || !body.phone) {
+      throw {
+        status: 400,
+        message: "registrationToken and phone are required",
+        code: "MISSING_FIELDS",
+      };
+    }
+
+    let decoded: any;
+    try {
+      decoded = jwt.verify(body.registrationToken, getJwtSecret());
+      if (decoded.purpose !== "google_registration") {
+        throw new Error("Invalid token purpose");
+      }
+    } catch {
+      throw {
+        status: 401,
+        message: "Invalid or expired registration token",
+        code: "INVALID_REGISTRATION_TOKEN",
+      };
+    }
+
+    const email = decoded.email;
+    const userId = decoded.supabaseUserId;
+    const name = body.name?.trim() || decoded.name;
+    const phone = body.phone.trim();
+    const role = (body.role || "patient").toLowerCase();
+
+    if (await UserModel.isEmailTaken(email)) {
+      throw {
+        status: 409,
+        message: "Email already registered",
+        code: "EMAIL_EXISTS",
+      };
+    }
+    if (await UserModel.isPhoneTaken(phone)) {
+      throw {
+        status: 409,
+        message: "Phone already registered",
+        code: "PHONE_EXISTS",
+      };
+    }
+
+    const baseUsername =
+      name.toLowerCase().replace(/[^a-z0-9_]/g, "") || "user";
+    const username = `${baseUsername}_${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newUser = await UserModel.createFromAuth(
+      userId,
+      {
+        email,
+        name,
+        phone,
+        username,
+        role: (role || "patient") as any,
+      },
+      undefined as any,
+    );
+
+    if (role === "patient") {
+      await pool.query(
+        `UPDATE public."User" SET "status" = 'Active' WHERE "userId" = $1`,
+        [userId],
+      );
+      const updatedUser = await UserModel.findById(userId);
+      const tokens = generateLocalTokens(updatedUser.userId, updatedUser.email);
+      return { user: toPublicUser(updatedUser), session: tokens };
+    }
+
+    return {
+      user: toPublicUser(newUser),
+      message: "Registration completed. Awaiting admin approval.",
+    };
   }
 }

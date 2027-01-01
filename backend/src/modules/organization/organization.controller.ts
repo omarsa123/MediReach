@@ -4,6 +4,27 @@ import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
 
 export class OrganizationController {
+  static createClinicForProvider = catchAsync(
+    async (req: Request, res: Response): Promise<void> => {
+      const user = (req as any).user;
+      if (!user?.userId) {
+        res.status(401).json(errorResponse("Not authenticated", "UNAUTHORIZED"));
+        return;
+      }
+
+      const clinic = await OrganizationModel.createClinicForProvider(
+        user.userId,
+        req.body || {},
+      );
+      res.status(201).json(
+        successResponse(
+          { organization: clinic },
+          "Clinic submitted successfully and is awaiting admin approval",
+        ),
+      );
+    },
+  );
+
   static getProfile = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       const user = (req as any).user;
@@ -459,6 +480,28 @@ export class OrganizationController {
         status,
       );
       res.json(successResponse({ appointments }));
+    },
+  );
+
+  static updateAppointmentStatus = catchAsync(
+    async (req: Request, res: Response): Promise<void> => {
+      const user = (req as any).user;
+      const appointmentId = String(req.params.appointmentId || "").trim();
+      const status = String(req.body?.status || "").trim();
+      if (!["Confirmed", "Cancelled"].includes(status)) {
+        res.status(400).json(errorResponse("Organization may only Confirm or Cancel an appointment", "INVALID_STATUS"));
+        return;
+      }
+      const appointment = await OrganizationModel.updateAppointmentStatus(
+        user.userId,
+        appointmentId,
+        status as "Confirmed" | "Cancelled",
+      );
+      if (!appointment) {
+        res.status(404).json(errorResponse("Organization appointment not found", "NOT_FOUND"));
+        return;
+      }
+      res.json(successResponse({ appointment }, "Organization appointment decision saved"));
     },
   );
 

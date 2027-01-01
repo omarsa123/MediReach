@@ -1,5 +1,4 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../../feature/auth/data/models/user_model.dart';
 import '../../../../feature/auth/data/models/auth_response_model.dart';
 import '../../../../core/network/api_exceptions.dart';
 import '../../../../feature/auth/data/auth_repository.dart';
@@ -262,11 +261,13 @@ class AuthCubit extends Cubit<AuthState> {
         rememberMe: rememberMe,
       );
       if (response.requiresRegistration) {
-        emit(AuthGoogleRegistrationRequired(
-          registrationToken: response.registrationToken ?? '',
-          email: response.googleEmail ?? '',
-          name: response.googleName ?? '',
-        ));
+        emit(
+          AuthGoogleRegistrationRequired(
+            registrationToken: response.registrationToken ?? '',
+            email: response.googleEmail ?? '',
+            name: response.googleName ?? '',
+          ),
+        );
         return response;
       }
       final user = response.user!;
@@ -288,8 +289,12 @@ class AuthCubit extends Cubit<AuthState> {
     emit(const AuthLoading(message: 'Completing your registration...'));
     try {
       final user = await _repo.registerWithGoogle(payload);
-      final isProvider = user.role.toLowerCase() == 'provider' || user.role.toLowerCase() == 'doctor';
-      emit(AuthGoogleRegistrationSuccess(user: user, requiresApproval: isProvider));
+      final isProvider =
+          user.role.toLowerCase() == 'provider' ||
+          user.role.toLowerCase() == 'doctor';
+      emit(
+        AuthGoogleRegistrationSuccess(user: user, requiresApproval: isProvider),
+      );
     } on NetworkException catch (e) {
       emit(AuthError(e.message, code: 'NETWORK_ERROR'));
     } on ApiException catch (e) {

@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { ProviderController } from "./provider.controller.js";
+import { ProviderProfileController } from "./controllers/provider-profile.controller.js";
+import { ProviderOpsController } from "./controllers/provider-ops.controller.js";
 import {
   authorizeRoles,
   requireAuth,
@@ -7,104 +8,135 @@ import {
 
 const providerRouter = Router();
 
-// 1. البروفايل
 providerRouter.get(
   "/profile",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.getProfile,
+  ProviderProfileController.getProfile,
 );
 providerRouter.patch(
   "/profile",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.updateProfile,
+  ProviderProfileController.updateProfile,
 );
 
-// 2. المواعيد (Schedules)
+// (Schedules)
 providerRouter.get(
   "/schedules",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.listSchedules,
+  ProviderProfileController.listSchedules,
 );
 providerRouter.post(
   "/schedules",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.createSchedule,
+  ProviderProfileController.createSchedule,
 );
 providerRouter.patch(
   "/schedules/:scheduleId",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.updateSchedule,
+  ProviderProfileController.updateSchedule,
 );
 providerRouter.delete(
   "/schedules/:scheduleId",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.deleteSchedule,
+  ProviderProfileController.deleteSchedule,
 );
 
-// 3. الحجوزات (Appointments)
+//Dashboard
+providerRouter.get(
+  "/dashboard",
+  requireAuth,
+  authorizeRoles("provider"),
+  ProviderOpsController.getDashboard,
+);
+providerRouter.get(
+  "/assignments",
+  requireAuth,
+  authorizeRoles("provider"),
+  ProviderOpsController.listAssignments,
+);
+providerRouter.get(
+  "/patients",
+  requireAuth,
+  authorizeRoles("provider"),
+  ProviderOpsController.listPatients,
+);
+providerRouter.get(
+  "/patients/:patientId",
+  requireAuth,
+  authorizeRoles("provider"),
+  ProviderOpsController.getPatientById,
+);
+
+// 4.Appointments
 providerRouter.get(
   "/appointments",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.listAppointments,
+  ProviderOpsController.listAppointments,
+);
+providerRouter.get(
+  "/appointments/:appointmentId",
+  requireAuth,
+  authorizeRoles("provider"),
+  ProviderOpsController.getAppointmentById,
 );
 providerRouter.patch(
   "/appointments/:appointmentId/status",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.updateAppointmentStatus,
+  ProviderOpsController.updateAppointmentStatus,
 );
 
-// 4. السجل الطبي والروشتات (Prescriptions & Medical Notes)
+// 5.(Prescriptions & Medical Notes)
 providerRouter.get(
   "/prescriptions",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.listProviderPrescriptions,
+  ProviderOpsController.listProviderPrescriptions,
 );
 providerRouter.post(
   "/prescriptions",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.createPrescription,
+  ProviderOpsController.createPrescription,
 );
 providerRouter.get(
   "/medical-notes",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.listProviderMedicalNotes,
+  ProviderOpsController.listProviderMedicalNotes,
 );
 providerRouter.post(
   "/medical-notes",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.upsertMedicalNote,
+  ProviderOpsController.upsertMedicalNote,
 );
 
-// 5. غرفة الكشف الأونلاين والتقييمات
+// 6. online room
 providerRouter.get(
   "/online-room",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.getOnlineRoom,
+  ProviderOpsController.getOnlineRoom,
 );
 providerRouter.post(
   "/online-room",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.upsertOnlineRoom,
+  ProviderOpsController.upsertOnlineRoom,
 );
 providerRouter.get(
   "/reviews",
   requireAuth,
   authorizeRoles("provider"),
-  ProviderController.getProviderReviews,
+  ProviderOpsController.getProviderReviews,
 );
 
 export { providerRouter };

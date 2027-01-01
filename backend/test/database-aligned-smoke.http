@@ -1,0 +1,179 @@
+# MediReach — DB-aligned integration smoke test
+# The database is fixed. These requests use only values/fields supported by it.
+# Copy fresh tokens and IDs from successful login / lookup responses.
+
+@baseUrl = http://localhost:3000/api/v1
+@patientToken = REPLACE_WITH_PATIENT_ACCESS_TOKEN
+@providerToken = REPLACE_WITH_PROVIDER_ACCESS_TOKEN
+@organizationToken = REPLACE_WITH_ORGANIZATION_ACCESS_TOKEN
+@adminToken = REPLACE_WITH_ADMIN_ACCESS_TOKEN
+
+@providerId = REPLACE_WITH_PROVIDER_UUID
+@serviceId = REPLACE_WITH_SERVICE_TABLE_ID
+@providerServiceId = REPLACE_WITH_PROVIDER_SERVICE_ID
+@assignmentId = REPLACE_WITH_APPROVED_ASSIGNMENT_ID
+@appointmentDate = 2026-12-18
+@startTime = 09:00
+@appointmentId = REPLACE_AFTER_SUCCESSFUL_BOOKING
+@cancellableAppointmentId = REPLACE_WITH_SEPARATE_PENDING_OR_CONFIRMED_APPOINTMENT_ID
+
+### 1) Patient profile — A+ is accepted and stored as A_Positive
+PATCH {{baseUrl}}/patients/profile
+Authorization: Bearer {{patientToken}}
+Content-Type: application/json
+
+{
+  "bloodType": "A+"
+}
+
+### 2) Provider availability — serviceId is Service.serviceId, not providerServiceId
+GET {{baseUrl}}/patients/providers/{{providerId}}/availability?serviceId={{serviceId}}&date={{appointmentDate}}
+Authorization: Bearer {{patientToken}}
+
+### 3) Create appointment — use providerServiceId from an available slot
+# Copy the actual returned providerServiceId and startTime from step 2 above.
+POST {{baseUrl}}/appointments
+Authorization: Bearer {{patientToken}}
+Content-Type: application/json
+
+{
+  "providerServiceId": {{providerServiceId}},
+  "appointmentDate": "{{appointmentDate}}",
+  "startTime": "{{startTime}}",
+  "visitNotes": "DB-aligned integration test"
+}
+
+### 4) Provider confirms appointment
+# Applies when this is a private Clinic appointment.
+# For Hospital / Lab / PhysiotherapyCenter services, confirm through the organization route.
+PATCH {{baseUrl}}/providers/appointments/{{appointmentId}}/status
+Authorization: Bearer {{providerToken}}
+Content-Type: application/json
+
+{
+  "status": "Confirmed"
+}
+
+### 5) Organization confirms appointment instead, when required
+PATCH {{baseUrl}}/organizations/appointments/{{appointmentId}}/status
+Authorization: Bearer {{organizationToken}}
+Content-Type: application/json
+
+{
+  "status": "Confirmed"
+}
+
+### 6) Patient records explicit video consent (Online appointments only)
+POST {{baseUrl}}/video/consent/{{appointmentId}}
+Authorization: Bearer {{patientToken}}
+Content-Type: application/json
+
+{
+  "consent": true
+}
+
+### 7) Provider records explicit video consent (Online appointments only)
+POST {{baseUrl}}/video/consent/{{appointmentId}}
+Authorization: Bearer {{providerToken}}
+Content-Type: application/json
+
+{
+  "consent": true
+}
+
+### 8) Patient gets LiveKit room token inside the permitted appointment window
+GET {{baseUrl}}/video/token/{{appointmentId}}
+Authorization: Bearer {{patientToken}}
+
+### 9) Provider gets LiveKit room token inside the permitted appointment window
+GET {{baseUrl}}/video/token/{{appointmentId}}
+Authorization: Bearer {{providerToken}}
+
+### 10) Provider starts recording after both participants join the LiveKit room
+POST {{baseUrl}}/video/start/{{appointmentId}}
+Authorization: Bearer {{providerToken}}
+Content-Type: application/json
+
+{}
+
+### 11) Session status
+GET {{baseUrl}}/video/status/{{appointmentId}}
+Authorization: Bearer {{patientToken}}
+
+### 12) Prescription — medications and notes are serialized into Prescription.description
+POST {{baseUrl}}/medical/prescriptions
+Authorization: Bearer {{providerToken}}
+Content-Type: application/json
+
+{
+  "appointmentId": {{appointmentId}},
+  "medications": [
+    {
+      "name": "Paracetamol",
+      "dosage": "500mg",
+      "frequency": "twice daily",
+      "duration": "5 days"
+    }
+  ],
+  "notes": "After meals"
+}
+
+### 13) Patient medical document — legacy names are mapped to actual DB columns
+POST {{baseUrl}}/medical/documents
+Authorization: Bearer {{patientToken}}
+Content-Type: application/json
+
+{
+  "title": "lab-result.pdf",
+  "documentType": "Lab",
+  "fileUrl": "https://example.com/lab-result.pdf",
+  "notes": "CBC"
+}
+
+### 14) Payment — amount is taken from Appointment.priceAtBooking
+# Allowed paymentMethod values: Online or AtOrganizer. "Card" is not a DB value.
+POST {{baseUrl}}/payments
+Authorization: Bearer {{patientToken}}
+Content-Type: application/json
+
+{
+  "appointmentId": {{appointmentId}},
+  "paymentMethod": "AtOrganizer"
+}
+
+### 15) Provider schedule — assignmentId is required and must be Approved
+POST {{baseUrl}}/providers/schedules
+Authorization: Bearer {{providerToken}}
+Content-Type: application/json
+
+{
+  "assignmentId": {{assignmentId}},
+  "dayOfWeek": "Monday",
+  "startTime": "09:00",
+  "endTime": "17:00",
+  "deliveryMode": "Online"
+}
+
+### 16) Rate — canonical field is ratingValue; legacy rating is also accepted
+# Run only after the appointment reaches Completed.
+POST {{baseUrl}}/rates
+Authorization: Bearer {{patientToken}}
+Content-Type: application/json
+
+{
+  "appointmentId": {{appointmentId}},
+  "ratingValue": 5,
+  "comment": "Integration test"
+}
+
+### 17) Cancel a separate Pending / Confirmed appointment — one shared transactional path
+# Do not reuse appointmentId above after it has reached Completed.
+# A paid appointment needing a refund returns ManualReviewRequired because
+# the fixed schema has no refund ledger and no gateway refund confirmation.
+POST {{baseUrl}}/appointments/{{cancellableAppointmentId}}/cancel
+Authorization: Bearer {{patientToken}}
+
+### 18) Admin recording review
+# Admin user ID must also be present in RECORDING_REVIEW_ADMIN_IDS.
+GET {{baseUrl}}/video/recordings
+Authorization: Bearer {{adminToken}}

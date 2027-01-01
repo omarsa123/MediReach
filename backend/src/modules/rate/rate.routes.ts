@@ -27,6 +27,7 @@ rateRouter.get(
   RateController.getByAppointment,
 );
 
+// التصحيح هنا: استخدام listByProvider لجلب تقييمات مزود معين عبر الـ params
 rateRouter.get(
   "/provider/:providerId",
   requireAuth,

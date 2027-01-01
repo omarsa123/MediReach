@@ -11,6 +11,7 @@ abstract final class AppColors {
   static const button1background = Color(0xff009794);
   static const blueGray = Color(0xffD2E4E8);
   static const textBody = Color(0xFF475569);
+  static const callPanel = Color(0xFF0B6672);
 
   //Role Card
   static const iconBg = Color(0xFFD9F5F0);

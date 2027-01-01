@@ -7,6 +7,24 @@ import { StorageService } from "../../services/storage.service.js";
 import { bookAppointment } from "../appointment/appointment.service.js";
 import { catchAsync } from "../../utils/catchAsync.js";
 import { errorResponse, successResponse } from "../../utils/response.utils.js";
+import { cancelAppointmentWithRefund } from "../appointment/appointment.service.js";
+
+function resolveStoredFileType(fileName: string, requested?: string): string {
+  const allowed = new Set(["PDF", "JPG", "JPEG", "PNG", "DOC", "DOCX", "Other"]);
+  const candidate = String(requested || "").toUpperCase();
+  if (allowed.has(candidate)) return candidate;
+  const extension = String(fileName).split(".").pop()?.toUpperCase() || "";
+  return allowed.has(extension) ? extension : "Other";
+}
+
+function resolveDocumentDescription(description?: string, notes?: string, documentType?: string): string | null {
+  const noteText = String(description ?? notes ?? "").trim();
+  const category = String(documentType || "").trim();
+  if (category && !["PDF", "JPG", "JPEG", "PNG", "DOC", "DOCX", "OTHER"].includes(category.toUpperCase())) {
+    return [category ? `Category: ${category}` : "", noteText].filter(Boolean).join("\n") || null;
+  }
+  return noteText || null;
+}
 
 export class PatientController {
   static getProfile = catchAsync(
@@ -186,7 +204,8 @@ export class PatientController {
       const date =
         typeof req.query.date === "string" ? req.query.date.trim() : "";
 
-      if (!providerId || !serviceIdRaw || !date) {
+      const serviceId = Number(serviceIdRaw);
+      if (!providerId || !serviceIdRaw || !Number.isInteger(serviceId) || serviceId <= 0 || !date) {
         res
           .status(400)
           .json(
@@ -200,7 +219,7 @@ export class PatientController {
 
       const slots = await PatientModel.getProviderAvailability(
         providerId,
-        Number(serviceIdRaw),
+        serviceId,
         date,
       );
 
@@ -330,28 +349,36 @@ export class PatientController {
       }
 
       const appointmentId = String(req.params.appointmentId || "").trim();
-      const cancelled = await PatientModel.cancelAppointment(
+      const appointment = await PatientModel.getAppointmentById(
         user.userId,
         appointmentId,
       );
-
-      if (!cancelled) {
-        res
-          .status(404)
-          .json(
-            errorResponse(
-              "Appointment not found or cannot be cancelled",
-              "NOT_FOUND_OR_LOCKED",
-            ),
-          );
+      if (!appointment) {
+        res.status(404).json(
+          errorResponse("Appointment not found", "NOT_FOUND_OR_LOCKED"),
+        );
         return;
       }
 
+      const configured = process.env.PATIENT_CANCELLATION_REFUND_PERCENT?.trim();
+      const parsed = configured ? Number(configured) : Number.NaN;
+      if (configured && (!Number.isFinite(parsed) || parsed < 0 || parsed > 100)) {
+        res.status(500).json({
+          success: false,
+          message: "PATIENT_CANCELLATION_REFUND_PERCENT must be a number from 0 to 100",
+          code: "INVALID_REFUND_POLICY",
+        });
+        return;
+      }
+      const refundPercent = Number.isFinite(parsed) ? parsed : null;
+      const cancellation = await cancelAppointmentWithRefund(
+        appointmentId,
+        "Patient",
+        refundPercent,
+      );
+
       res.json(
-        successResponse(
-          { appointment: cancelled },
-          "Appointment cancelled successfully",
-        ),
+        successResponse(cancellation, "Appointment cancelled successfully"),
       );
     },
   );
@@ -409,7 +436,8 @@ export class PatientController {
 static uploadMedicalDocument = catchAsync(
     async (req: Request, res: Response): Promise<void> => {
       const user = (req as any).user;
-      const { fileName, fileType, fileUrl, fileBase64, description } = req.body;
+      const { fileName: suppliedFileName, title, fileType, documentType, fileUrl, fileBase64, description, notes } = req.body;
+      const fileName = String(suppliedFileName || title || "").trim();
 
       if (!fileName || (!fileUrl && !fileBase64)) {
         res
@@ -425,33 +453,21 @@ static uploadMedicalDocument = catchAsync(
 
       let resolvedUrl = fileUrl;
       if (!resolvedUrl && fileBase64) {
-        if (
-          typeof (StorageService as any).uploadMedicalDocument === "function"
-        ) {
-          resolvedUrl = await (StorageService as any).uploadMedicalDocument(
-            fileBase64,
-            user.userId,
-            fileName,
-          );
-        } else {
-          res
-            .status(400)
-            .json(
-              errorResponse(
-                "Direct base64 upload helper not configured; provide fileUrl",
-                "UPLOAD_NOT_CONFIGURED",
-              ),
-            );
-          return;
-        }
+        resolvedUrl = await StorageService.uploadMedicalFile({
+          base64Data: fileBase64,
+          ownerId: user.userId,
+          kind: "medical-document",
+          fileName,
+          maxSizeMb: 20,
+        });
       }
 
       const document = await MedicalModel.createDocument({
         patientId: user.userId,
         fileName: String(fileName).trim(),
-        fileType,
+        fileType: resolveStoredFileType(fileName, fileType),
         fileUrl: resolvedUrl,
-        description: description ?? null,
+        description: resolveDocumentDescription(description, notes, documentType),
       });
 
       res

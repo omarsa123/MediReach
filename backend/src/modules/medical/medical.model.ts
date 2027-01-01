@@ -1,6 +1,13 @@
 import { pool } from "../../config/dbconfig.js";
+import { StorageService } from "../../services/storage.service.js";
 
 export class MedicalModel {
+  private static async withDocumentDownloadUrl<T extends Record<string, any> | null>(row: T): Promise<T> {
+    if (!row || !row.fileUrl || String(row.fileUrl).startsWith("http://") || String(row.fileUrl).startsWith("https://")) return row;
+    const signedUrl = await StorageService.createMedicalDocumentDownloadUrl(String(row.fileUrl));
+    return { ...row, fileUrl: signedUrl } as T;
+  }
+
   // ---------- helpers ----------
   static async getAppointmentParties(appointmentId: number | string) {
     const result = await pool.query(
@@ -11,8 +18,8 @@ export class MedicalModel {
          pa."providerId",
          pa."organizerId"
        FROM public."Appointment" a
-       JOIN public."ProviderService" ps ps."providerServiceId" = a."providerServiceId"
-       JOIN public."ProviderAssignment" pa pa."assignmentId" = ps."assignmentId"
+       JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
+       JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
        WHERE a."appointmentId" = $1`,
       [appointmentId],
     );
@@ -27,7 +34,7 @@ export class MedicalModel {
        ORDER BY "uploadedAt" DESC`,
       [patientId],
     );
-    return result.rows;
+    return Promise.all(result.rows.map((row) => this.withDocumentDownloadUrl(row)));
   }
 
   static async getDocument(documentId: number | string, patientId?: string) {
@@ -42,7 +49,7 @@ export class MedicalModel {
        WHERE "documentId" = $1 ${ownerFilter}`,
       params,
     );
-    return result.rows[0] || null;
+    return this.withDocumentDownloadUrl(result.rows[0] || null);
   }
 
   static async canAccessDocument(
@@ -53,26 +60,39 @@ export class MedicalModel {
     if (role === "admin") return true;
     if (role === "patient" && userId === patientId) return true;
 
+    // الطبيب المعين: يشترط وجود موعد نشط (Confirmed, InProgress)
+    // أو موعد مكتمل حديثاً (خلال آخر 7 أيام مثلاً للمتابعة)
     if (role === "provider") {
       const res = await pool.query(
         `SELECT 1
          FROM public."Appointment" a
          JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
          JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
-         WHERE a."patientId" = $1 AND pa."providerId" = $2
+         WHERE a."patientId" = $1 
+           AND pa."providerId" = $2
+           AND (
+             a."status" IN ('Confirmed', 'InProgress') 
+             OR (a."status" = 'Completed' AND a."appointmentDate" >= CURRENT_DATE - INTERVAL '7 days')
+           )
          LIMIT 1`,
         [patientId, userId],
       );
       return res.rows.length > 0;
     }
 
+    // المؤسسة المالكة: نفس الشروط لضمان عدم وصول المؤسسة لملفات المرضى بلا موعد ساري أو حديث
     if (role === "organization") {
       const res = await pool.query(
         `SELECT 1
          FROM public."Appointment" a
          JOIN public."ProviderService" ps ON ps."providerServiceId" = a."providerServiceId"
          JOIN public."ProviderAssignment" pa ON pa."assignmentId" = ps."assignmentId"
-         WHERE a."patientId" = $1 AND pa."organizerId" = $2
+         WHERE a."patientId" = $1 
+           AND pa."organizerId" = $2
+           AND (
+             a."status" IN ('Confirmed', 'InProgress') 
+             OR (a."status" = 'Completed' AND a."appointmentDate" >= CURRENT_DATE - INTERVAL '7 days')
+           )
          LIMIT 1`,
         [patientId, userId],
       );
@@ -112,7 +132,7 @@ export class MedicalModel {
         data.description ?? null,
       ],
     );
-    return result.rows[0];
+    return this.withDocumentDownloadUrl(result.rows[0]);
   }
 
   static async updateDocument(
@@ -173,7 +193,7 @@ export class MedicalModel {
        RETURNING *`,
       values,
     );
-    return result.rows[0] || null;
+    return this.withDocumentDownloadUrl(result.rows[0] || null);
   }
 
   static async deleteDocument(documentId: number | string, patientId: string) {
@@ -350,7 +370,7 @@ export class MedicalModel {
   // ---------- Recording ----------
   static async getRecordingByAppointment(appointmentId: number | string) {
     const result = await pool.query(
-      `SELECT * FROM public."Recording" WHERE "appointmentId" = $1`,
+      `SELECT * FROM public."VideoRecording" WHERE "appointmentId" = $1`,
       [appointmentId],
     );
     return result.rows[0] || null;
@@ -401,8 +421,8 @@ export class MedicalModel {
     }
 
     const result = await pool.query(
-      `INSERT INTO public."Recording"
-         ("appointmentId", "fileUrl", "durationSeconds")
+      `INSERT INTO public."VideoRecording"
+         ("appointmentId", "storageUrl", "durationSeconds")
        VALUES ($1, $2, $3)
        RETURNING *`,
       [data.appointmentId, data.fileUrl, data.durationSeconds ?? null],

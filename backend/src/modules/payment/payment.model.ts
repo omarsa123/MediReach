@@ -58,11 +58,14 @@ export class PaymentModel {
         code: "APPOINTMENT_CANCELLED",
       };
     }
-    if (data.amount < 0) {
+    // Payment.amount is derived from the immutable booking price, never from
+    // a client-supplied amount.
+    const bookingAmount = Number(appt.rows[0].priceAtBooking);
+    if (!Number.isFinite(bookingAmount) || bookingAmount < 0) {
       throw {
-        status: 400,
-        message: "Amount must be >= 0",
-        code: "INVALID_AMOUNT",
+        status: 409,
+        message: "Appointment has an invalid stored booking price",
+        code: "INVALID_BOOKING_PRICE",
       };
     }
 
@@ -85,7 +88,7 @@ export class PaymentModel {
            ("appointmentId", "amount", "paymentMethod", "paymentStatus")
          VALUES ($1, $2, $3, 'Pending')
          RETURNING *`,
-        [data.appointmentId, data.amount, data.paymentMethod],
+        [data.appointmentId, bookingAmount, data.paymentMethod],
       );
       return result.rows[0];
     } catch (err: any) {

@@ -17,6 +17,44 @@ function canAccessAppointment(
   return false;
 }
 
+function resolveStoredFileType(fileName: string, requested?: string): string {
+  const allowed = new Set(["PDF", "JPG", "JPEG", "PNG", "DOC", "DOCX", "Other"]);
+  const candidate = String(requested || "").toUpperCase();
+  if (allowed.has(candidate)) return candidate;
+  const extension = String(fileName).split(".").pop()?.toUpperCase() || "";
+  return allowed.has(extension) ? extension : "Other";
+}
+
+function resolveDocumentDescription(description?: string, notes?: string, documentType?: string): string | null {
+  const noteText = String(description ?? notes ?? "").trim();
+  const category = String(documentType || "").trim();
+  if (category && !["PDF", "JPG", "JPEG", "PNG", "DOC", "DOCX", "OTHER"].includes(category.toUpperCase())) {
+    return [category ? `Category: ${category}` : "", noteText].filter(Boolean).join("\n") || null;
+  }
+  return noteText || null;
+}
+
+function toPrescriptionDescription(body: any): string {
+  if (typeof body?.description === "string" && body.description.trim()) {
+    return body.description.trim();
+  }
+  const medications = Array.isArray(body?.medications) ? body.medications : [];
+  const lines = medications.map((item: any, index: number) => {
+    const parts = [
+      item?.name,
+      item?.dosage ? `Dosage: ${item.dosage}` : null,
+      item?.frequency ? `Frequency: ${item.frequency}` : null,
+      item?.duration ? `Duration: ${item.duration}` : null,
+    ].filter(Boolean);
+    return parts.length ? `${index + 1}. ${parts.join(" | ")}` : null;
+  }).filter(Boolean);
+  const notes = typeof body?.notes === "string" ? body.notes.trim() : "";
+  return [
+    lines.length ? `Medications:\n${lines.join("\n")}` : "",
+    notes ? `Instructions: ${notes}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 export class MedicalController {
   // ---------- Documents (patient) ----------
   static listDocuments = catchAsync(
@@ -66,7 +104,8 @@ export class MedicalController {
         res.status(401).json(errorResponse("Unauthorized", "UNAUTHORIZED"));
         return;
       }
-      const { fileName, fileType, fileUrl, fileBase64, description } = req.body;
+      const { fileName: suppliedFileName, title, fileType, documentType, fileUrl, fileBase64, description, notes } = req.body;
+      const fileName = String(suppliedFileName || title || "").trim();
 
       let finalUrl = fileUrl as string | undefined;
 
@@ -96,9 +135,9 @@ export class MedicalController {
       const document = await MedicalModel.createDocument({
         patientId: user.userId,
         fileName,
-        fileType,
+        fileType: resolveStoredFileType(fileName, fileType),
         fileUrl: finalUrl,
-        description,
+        description: resolveDocumentDescription(description, notes, documentType),
       });
       res.status(201).json(successResponse({ document }, "Document uploaded"));
     },
@@ -122,7 +161,8 @@ export class MedicalController {
         return;
       }
 
-      const { fileName, fileType, fileUrl, fileBase64, description } = req.body;
+      const { fileName: suppliedFileName, title, fileType, documentType, fileUrl, fileBase64, description, notes } = req.body;
+      const fileName = suppliedFileName || title;
       let finalUrl = fileUrl as string | undefined;
 
       if (fileBase64) {
@@ -142,9 +182,11 @@ export class MedicalController {
         user.userId,
         {
           fileName,
-          fileType,
+          fileType: fileType ? resolveStoredFileType(String(fileName || existingDoc.fileName), fileType) : undefined,
           fileUrl: finalUrl,
-          description,
+          description: (description !== undefined || notes !== undefined || documentType !== undefined)
+            ? resolveDocumentDescription(description, notes, documentType)
+            : undefined,
         },
       );
       if (!updated) {
@@ -337,13 +379,14 @@ export class MedicalController {
         res.status(401).json(errorResponse("Unauthorized", "UNAUTHORIZED"));
         return;
       }
-      const { appointmentId, description } = req.body;
-      if (!appointmentId || description === undefined) {
+      const { appointmentId } = req.body;
+      const description = toPrescriptionDescription(req.body);
+      if (!appointmentId || !description) {
         res
           .status(400)
           .json(
             errorResponse(
-              "appointmentId and description are required",
+              "appointmentId and either description or medications are required",
               "MISSING_FIELDS",
             ),
           );
